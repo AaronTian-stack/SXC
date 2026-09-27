@@ -64,7 +64,7 @@ public:
         auto* const base = blob.data();
         const auto* const end = base + blob.size();
         ShaderBlobHeader header{};
-        std::memcpy(&header, base, sizeof(header));
+        memcpy(&header, base, sizeof(header));
         if (header.magic != SHADER_BLOB_MAGIC || header.version != SHADER_BLOB_VERSION)
         {
             return false;
@@ -124,7 +124,7 @@ private:
             return false;
         }
 
-        std::memcpy(out_entry, cursor_ref, sizeof(ShaderBlobEntry));
+        memcpy(out_entry, cursor_ref, sizeof(ShaderBlobEntry));
         cursor_ref += sizeof(*out_entry);
         if (out_defines)
         {
@@ -134,7 +134,7 @@ private:
         for (uint32_t i = 0; i < out_entry->define_count; i++)
         {
             const auto remaining = static_cast<size_t>(end - cursor_ref);
-            const auto* const terminator = static_cast<const std::byte*>(std::memchr(cursor_ref, '\0', remaining));
+            const auto* const terminator = static_cast<const std::byte*>(memchr(cursor_ref, '\0', remaining));
             if (!terminator)
             {
                 return false;
@@ -152,7 +152,7 @@ private:
             return false;
         }
 
-        *out_shader = blob.subspan(static_cast<size_t>(entry.offset), static_cast<size_t>(entry.size));
+        *out_shader = blob.subspan(entry.offset, entry.size);
         return true;
     }
 };
