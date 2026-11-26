@@ -164,6 +164,7 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
     assert(output);
     output->error_message.clear();
     output->blob.setNull();
+    output->dependencies.clear();
 
     auto request = spCreateCompileRequest(m_session);
     if (!request)
@@ -301,6 +302,13 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
         output->blob.setNull();
         set_diagnostics(request, output, "SlangShaderCompiler: Compiled bytecode is empty");
         return false;
+    }
+
+    const auto dependency_count = spGetDependencyFileCount(request);
+    output->dependencies.reserve(dependency_count);
+    for (int i = 0; i < dependency_count; i++)
+    {
+        output->dependencies.emplace_back(spGetDependencyFilePath(request, i));
     }
     return true;
 }

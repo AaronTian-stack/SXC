@@ -5,11 +5,9 @@
 #include <tbb/enumerable_thread_specific.h>
 #include <tbb/parallel_for_each.h>
 #include <tbb/parallel_pipeline.h>
-#include <tsl/robin_set.h>
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <regex>
 #include <sstream>
 
 #include <magic_enum/magic_enum.hpp>
@@ -73,140 +71,51 @@ std::string compute_defines_hash(const CompilerInputVector& inputs)
     return oss.str();
 }
 
-bool write_meta_file(const fs::path& meta_path, const std::string& defines_hash)
+fs::path meta_file_path(const fs::path& output_path)
 {
-    std::ofstream out(meta_path);
-    if (!out.is_open())
+    fs::path path = output_path;
+    path += ".meta";
+    return path;
+}
+
+bool write_meta_file(const fs::path& output_path,
+                     const std::string& defines_hash,
+                     const std::vector<std::string>& dependencies)
+{
+    std::ofstream out(meta_file_path(output_path));
+    out << defines_hash << '\n';
+    for (const auto& dependency : dependencies)
     {
-        return false;
+        out << dependency << '\n';
     }
-    out << defines_hash;
     return out.good();
 }
 
-bool check_meta_file(const fs::path& meta_path, const std::string& expected_hash)
-{
-    if (!fs::exists(meta_path))
-    {
-        return false;
-    }
-
-    std::ifstream in(meta_path);
-    if (!in.is_open())
-    {
-        return false;
-    }
-
-    std::string stored_hash;
-    if (!std::getline(in, stored_hash))
-    {
-        return false;
-    }
-
-    return stored_hash == expected_hash;
-}
-
-fs::file_time_type get_most_recent_time(const fs::path& file,
-                                        tsl::robin_set<fs::path>& visited,
-                                        std::span<const std::string> include_paths)
-{
-    if (!fs::exists(file))
-    {
-        printf("Include file not found: %s\n This may be a false positive if the include is in a disabled macro. \n",
-               file.string().c_str());
-        return fs::file_time_type::min();
-    }
-
-    if (!visited.insert(file).second)
-    {
-        return fs::file_time_type::min(); // Already visited this file
-    }
-
-    std::ifstream in(file);
-    if (!in.is_open())
-    {
-        return fs::file_time_type::min();
-    }
-
-    fs::file_time_type latest = fs::last_write_time(file);
-
-    std::string line;
-    std::regex include_regex(R"(^\s*#\s*include\s*["<](.*)[">])");
-    while (std::getline(in, line))
-    {
-        std::smatch match;
-        if (std::regex_search(line, match, include_regex))
-        {
-            // Look in include paths
-            fs::path include_file = file.parent_path() / match[1].str();
-
-            // If not found relative to parent, search in include paths
-            if (!fs::exists(include_file))
-            {
-                for (const auto& include_path : include_paths)
-                {
-                    fs::path candidate = fs::path(include_path) / match[1].str();
-                    if (fs::exists(candidate))
-                    {
-                        include_file = candidate;
-                        break;
-                    }
-                }
-            }
-
-            // Detect circular includes
-            if (visited.find(include_file) != visited.end())
-            {
-                printf("Circular include detected: %s\n", include_file.string().c_str());
-            }
-            else
-            {
-                // Recursively get times of includes
-                auto inc_time = get_most_recent_time(include_file, visited, include_paths);
-                if (inc_time > latest)
-                {
-                    latest = inc_time;
-                }
-            }
-        }
-    }
-    return latest;
-}
-
-bool needs_to_recompile_shader(const fs::path& input_path,
-                               const fs::path& output_path,
-                               const std::span<const std::string> include_paths,
-                               const CompilerInputVector& inputs,
-                               const bool force)
+bool needs_to_recompile_shader(const fs::path& output_path, const CompilerInputVector& inputs, const bool force)
 {
     if (force || !fs::exists(output_path))
     {
         return true;
     }
 
-    // We only check file date and meta file. If something is wrong or does not match I expect user will force recompile
-
-    // Check that the permutation hash file exists
-    if (inputs.size() > 1)
+    std::ifstream meta(meta_file_path(output_path));
+    std::string line;
+    if (!std::getline(meta, line) || line != compute_defines_hash(inputs))
     {
-        fs::path meta_path = output_path.parent_path() / input_path.stem();
-        meta_path += ".meta";
+        return true; // Missing or hash mismatch
+    }
 
-        const auto defines_hash = compute_defines_hash(inputs);
-        if (!check_meta_file(meta_path, defines_hash))
+    const auto output_time = fs::last_write_time(output_path);
+    while (std::getline(meta, line))
+    {
+        // A dependency that no longer exists was moved or deleted, so let the compiler report it
+        std::error_code error;
+        const auto dependency_time = fs::last_write_time(line, error);
+        if (error || dependency_time > output_time)
         {
-            return true; // Missing or hash mismatch
+            return true;
         }
     }
-    tsl::robin_set<fs::path> visited;
-    const auto latest_input_time = get_most_recent_time(input_path, visited, include_paths);
-    const auto output_time = fs::last_write_time(output_path);
-
-    if (latest_input_time > output_time)
-    {
-        return true;
-    }
-
     return false;
 }
 
@@ -272,17 +181,7 @@ bool write_shader_blob(const fs::path& output_path,
         return false;
     }
 
-    if (inputs.size() == 1)
-    {
-        return true;
-    }
-
-    // Write meta file containing the defines hash
-    const fs::path input_path = inputs[0].get_path();
-    fs::path meta_path = output_path.parent_path() / input_path.stem();
-    meta_path += ".meta";
-    const auto defines_hash = compute_defines_hash(inputs);
-    return write_meta_file(meta_path, defines_hash);
+    return write_meta_file(output_path, compute_defines_hash(inputs), outputs[0].dependencies);
 }
 
 } // namespace
@@ -506,7 +405,7 @@ fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
                                           const std::string& output_dir,
                                           const ShaderIR ir_format)
 {
-    // SXC always writes a .slang_blob container even for single variant shaders
+    // SXC always writes a shader blob container, even for single-variant shaders.
     fs::path filename = input_path.filename();
     if (filename.has_extension())
     {
@@ -601,7 +500,7 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<CompilerIn
             const fs::path input_path = ci.get_path();
             const fs::path output_path = SXCJob::get_resolved_output_name(info, input_path, output_dir, ir_format);
 
-            if (needs_to_recompile_shader(input_path, output_path, ci.includes, *input, force))
+            if (needs_to_recompile_shader(output_path, *input, force))
             {
                 return {.output_path = output_path, .input_vector = input};
             }

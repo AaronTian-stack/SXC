@@ -7,7 +7,7 @@
 
 namespace SXC
 {
-// .slang_blob container layout:
+// SXC shader container layout (.dxbc_blob, .dxil_blob, .spv_blob):
 // [ShaderBlobHeader]
 // [Entry0][Define0_0\0][Define0_1\0]...[EntryN][DefineN_*\0]
 // [Shader0Bytecode][Shader1Bytecode]...[ShaderNBytecode]
@@ -37,7 +37,7 @@ public:
     /**
      * Finds native shader bytecode matching the requested defines.
      * Returns the first shader when no defines are provided.
-     * @param blob Loaded .slang_blob container.
+     * @param blob Loaded SXC shader container (.dxbc_blob, .dxil_blob, or .spv_blob).
      * @param out_shader Receives a non-owning view of the selected shader bytecode.
      * @param defines Array of null terminated define strings to match.
      * @param define_count Number of strings in the defines array.

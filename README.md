@@ -70,7 +70,7 @@ This will generate 4 shader variants:
 - `FEATURE_A=1, FEATURE_B=0`
 - `FEATURE_A=1, FEATURE_B=1`
 
-All shader permutations are compiled and written to a single binary file. There is an additional `.meta` file generated to track permutation changes for incremental rebuild decisions.
+All shader permutations are compiled and written to a single binary file. Each output also gets a `.meta` file recording its permutation defines and source dependencies for incremental rebuild decisions.
 
 To select a permutation at runtime, call `SXC::ShaderBlob::find_shader()` with its requested defines. The self-contained reader is available at `include/shader_blob.h` and does not depend on QhenkiX.
 
@@ -119,4 +119,3 @@ SXC.exe -c shaders.config -sm 6_0 -ir DXIL -out compiled_shaders -i include_dir 
 - [argparse](https://github.com/p-ranav/argparse) - MIT License
 - [Boost.Container](https://github.com/boostorg/container) - Boost Software License 1.0
 - [magic_enum](https://github.com/Neargye/magic_enum) - MIT License
-- [robin-map / tsl](https://github.com/Tessil/robin-map) - MIT License

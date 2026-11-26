@@ -106,6 +106,7 @@ struct CompilerOutput
     std::string error_message;
     // TODO: Use own blob type?
     Slang::ComPtr<ISlangBlob> blob;
+    std::vector<std::string> dependencies;
 };
 
 class ShaderCompiler
