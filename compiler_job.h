@@ -75,5 +75,6 @@ struct ShaderResultCount
 ShaderResultCount execute_compilation_job(tbb::concurrent_vector<CompilerInputVector>* inputs,
                                           const std::string& output_dir,
                                           bool force,
-                                          ShaderIR ir_format);
+                                          ShaderIR ir_format,
+                                          const std::optional<fs::path>& marker_path);
 } // namespace SXC

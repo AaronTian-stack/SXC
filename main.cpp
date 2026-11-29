@@ -4,6 +4,7 @@
 #include <cinttypes>
 #include <filesystem>
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include "compiler_job.h"
 #include "slang_shader_compiler.h"
 
@@ -28,6 +29,15 @@ int main(int argc, char* argv[])
         program.add_argument("-dbg", "--embed-debug").flag().help("embed debug information in all shaders");
 
         program.add_argument("-f", "--force").flag().help("force recompilation of all shaders");
+
+        program.add_argument("--create-marker")
+            .nargs(1)
+            .help("create a marker file before writing a recompiled shader")
+            .action(
+                [](const std::string& path)
+                {
+                    return std::filesystem::absolute(path);
+                });
 
         program.add_argument("-o", "--optimization")
             .choices("O0", "O1", "O2", "O3")
@@ -159,8 +169,9 @@ int main(int argc, char* argv[])
             printf("Using shader compiler library: Slang (path unavailable)\n");
         }
 
-        const auto result_count =
-            execute_compilation_job(&inputs, input.output_dir, input.force_recompile, input.output_IR);
+        const std::optional<fs::path> marker_path = program.present<fs::path>("--create-marker");
+        const ShaderResultCount result_count =
+            execute_compilation_job(&inputs, input.output_dir, input.force_recompile, input.output_IR, marker_path);
 
         const auto end = std::chrono::steady_clock::now();
 

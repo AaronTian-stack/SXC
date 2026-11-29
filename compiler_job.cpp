@@ -8,7 +8,9 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <mutex>
 #include <sstream>
+#include <stdexcept>
 
 #include <magic_enum/magic_enum.hpp>
 
@@ -447,7 +449,8 @@ fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
 ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<CompilerInputVector>* inputs,
                                                const std::string& output_dir,
                                                bool force,
-                                               ShaderIR ir_format)
+                                               ShaderIR ir_format,
+                                               const std::optional<fs::path>& marker_path)
 {
     // Go through inputs and just return the same one
     const auto collect_inputs =
@@ -565,38 +568,56 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<CompilerIn
 
     std::atomic_uint64_t succeeded_count{0};
     std::atomic_uint64_t failed_count{0};
-    auto collect_compile_results =
-        tbb::make_filter<PathAndOutputs, void>(tbb::filter_mode::parallel,
-                                               [&failed_count, &succeeded_count](const PathAndOutputs& pa)
-                                               {
-                                                   if (pa.input_vector)
-                                                   {
-                                                       bool any_failed = false;
-                                                       for (const auto& co : pa.output)
-                                                       {
-                                                           if (!co.error_message.empty())
-                                                           {
-                                                               ++failed_count;
-                                                               any_failed = true;
-                                                           }
-                                                           else
-                                                           {
-                                                               ++succeeded_count;
-                                                           }
-                                                       }
+    std::once_flag marker_once;
+    const auto create_marker = [&marker_path, &marker_once]
+    {
+        if (!marker_path)
+        {
+            return;
+        }
+        std::call_once(marker_once,
+                       [&marker_path]
+                       {
+                           std::ofstream marker(*marker_path, std::ios::app);
+                           marker.close();
+                           if (!marker)
+                           {
+                               throw std::runtime_error("Failed to create marker: " + marker_path->string());
+                           }
+                       });
+    };
+    auto collect_compile_results = tbb::make_filter<PathAndOutputs, void>(
+        tbb::filter_mode::parallel,
+        [&failed_count, &succeeded_count, &create_marker](const PathAndOutputs& pa)
+        {
+            if (pa.input_vector)
+            {
+                bool any_failed = false;
+                for (const auto& co : pa.output)
+                {
+                    if (!co.error_message.empty())
+                    {
+                        ++failed_count;
+                        any_failed = true;
+                    }
+                    else
+                    {
+                        ++succeeded_count;
+                    }
+                }
 
-                                                       if (!any_failed)
-                                                       {
-                                                           if (!write_shader_blob(pa.path, pa.output, *pa.input_vector))
-                                                           {
-                                                               printf("Failed to write shader blob to file: %s\n",
-                                                                      pa.path.string().c_str());
-                                                               failed_count += pa.output.size();
-                                                               succeeded_count -= pa.output.size();
-                                                           }
-                                                       }
-                                                   }
-                                               });
+                if (!any_failed)
+                {
+                    create_marker();
+                    if (!write_shader_blob(pa.path, pa.output, *pa.input_vector))
+                    {
+                        printf("Failed to write shader blob to file: %s\n", pa.path.string().c_str());
+                        failed_count += pa.output.size();
+                        succeeded_count -= pa.output.size();
+                    }
+                }
+            }
+        });
 
     constexpr auto max_tokens = 2;
     parallel_pipeline(max_tokens, collect_inputs, filter_shaders, compile_shaders, collect_compile_results);
