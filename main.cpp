@@ -152,15 +152,6 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
 
-        if (const auto compiler_path = get_compiler_path())
-        {
-            printf("Using shader compiler library:\nSlang: %s\n", compiler_path->string().c_str());
-        }
-        else
-        {
-            printf("Using shader compiler library: Slang (path unavailable)\n");
-        }
-
         std::filesystem::create_directories(input.output_dir);
 
         const std::optional<fs::path> marker_path = program.present<std::string>("--create-marker");

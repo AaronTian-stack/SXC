@@ -1,8 +1,5 @@
 #pragma once
 
-#include <filesystem>
-#include <optional>
-
 #include <slang.h>
 
 #include <shader_compiler.h>
@@ -22,6 +19,4 @@ public:
 
     ~SlangShaderCompiler();
 };
-// Path of the loaded Slang library, if the OS can report it
-std::optional<std::filesystem::path> get_compiler_path();
 } // namespace SXC
