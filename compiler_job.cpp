@@ -414,7 +414,7 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
             }
             catch (const std::exception& err)
             {
-                parse_errors.emplace_back(i, std::string(err.what()));
+                parse_errors.emplace_back(i + 1, std::string(err.what()));
             }
         });
 
