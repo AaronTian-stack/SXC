@@ -24,7 +24,6 @@ else()
     message(FATAL_ERROR "No prebuilt Slang package is configured for this platform")
 endif()
 
-# SOURCE_SUBDIR points at a folder that does not exist so CMake only downloads the package.
 FetchContent_Declare(sxc_slang
     URL "${SXC_SLANG_RELEASE_URL}/${SXC_SLANG_ARCHIVE}"
     URL_HASH "SHA256=${SXC_SLANG_SHA256}"
@@ -44,7 +43,6 @@ if(WIN32)
     )
     FetchContent_MakeAvailable(sxc_dxc)
 
-    # Slang loads these at runtime, so they sit next to SXC rather than being linked.
     set(SXC_SLANG_RUNTIME_FILES
         "${sxc_slang_SOURCE_DIR}/bin/slang-glslang.dll"
         "${sxc_dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll"
