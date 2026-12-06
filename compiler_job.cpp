@@ -366,32 +366,23 @@ int SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<
 
 namespace
 {
-fs::path get_resolved_output_name(const OutputInfo& info,
-                                  const fs::path& input_path,
-                                  const std::string& output_dir,
-                                  const ShaderIR ir_format)
+fs::path get_resolved_output_name(const CompilerInput& input, const std::string& output_dir, const ShaderIR ir_format)
 {
     // SXC always writes a shader blob container, even for single-variant shaders.
-    fs::path filename = input_path.filename();
+    fs::path filename = fs::path(input.path).filename();
     if (filename.has_extension())
     {
         filename.replace_extension();
     }
 
     filename += "_";
-    filename += magic_enum::enum_name(info.st);
-    filename += "_";
-
-    const auto sm = magic_enum::enum_name(info.sm);
-    assert(!sm.empty());
-
-    filename += sm.substr(sm.find('_') + 1);
+    filename += shader_target_name(input.shader_type, input.shader_model);
 
     // Library profiles contain multiple entry points so none is appended here.
-    if (info.st != ShaderType::LIBRARY_SHADER)
+    if (input.shader_type != ShaderType::LIBRARY_SHADER)
     {
         filename += "_";
-        filename += info.entry_point;
+        filename += input.entry_point;
     }
 
     switch (ir_format)
@@ -459,15 +450,7 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
             // Since all inputs are the same shader just with different defines, we can cull entire groups
             // This is done by returning nullptr, which is then ignored by the next filter
 
-            const auto& ci = input->at(0);
-
-            const OutputInfo info{
-                .sm = ci.shader_model,
-                .st = ci.shader_type,
-                .entry_point = ci.entry_point,
-            };
-            const fs::path input_path = ci.path;
-            const fs::path output_path = get_resolved_output_name(info, input_path, output_dir, ir_format);
+            const fs::path output_path = get_resolved_output_name(input->at(0), output_dir, ir_format);
 
             if (needs_to_recompile_shader(output_path, *input, force))
             {

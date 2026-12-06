@@ -26,19 +26,6 @@ struct CLIInput
     ShaderIR output_IR;
 };
 
-struct CompilerInputFile
-{
-    CompilerInput input;
-    std::filesystem::path output_path;
-};
-
-struct OutputInfo
-{
-    ShaderModel sm;
-    ShaderType st;
-    std::string_view entry_point;
-};
-
 int parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs);
 
 struct ShaderResultCount
