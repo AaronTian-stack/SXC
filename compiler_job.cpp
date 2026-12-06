@@ -452,11 +452,11 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
                                                const std::optional<fs::path>& marker_path)
 {
     // Go through inputs and just return the same one
+    size_t index = 0;
     const auto collect_inputs =
         tbb::make_filter<void, std::vector<CompilerInput>*>(tbb::filter_mode::serial_in_order,
                                                             [&](tbb::flow_control& fc) -> std::vector<CompilerInput>*
                                                             {
-                                                                static size_t index = 0;
                                                                 if (inputs->empty() || index >= inputs->size())
                                                                 {
                                                                     fc.stop();
