@@ -39,8 +39,6 @@ struct OutputInfo
     std::string_view entry_point;
 };
 
-using CompilerInputVector = std::vector<CompilerInput>;
-
 class SXCJob
 {
     struct ConfigLineInput
@@ -60,7 +58,7 @@ public:
                                              const fs::path& input_path,
                                              const std::string& output_dir,
                                              ShaderIR ir_format);
-    static int parse_config(const CLIInput& input, tbb::concurrent_vector<CompilerInputVector>* compiler_inputs);
+    static int parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs);
 };
 
 struct ShaderResultCount
@@ -70,7 +68,7 @@ struct ShaderResultCount
     uint64_t skipped_count;
 };
 
-ShaderResultCount execute_compilation_job(tbb::concurrent_vector<CompilerInputVector>* inputs,
+ShaderResultCount execute_compilation_job(tbb::concurrent_vector<std::vector<CompilerInput>>* inputs,
                                           const std::string& output_dir,
                                           bool force,
                                           ShaderIR ir_format,
