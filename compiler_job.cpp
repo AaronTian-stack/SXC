@@ -53,19 +53,30 @@ std::string shader_target_name(const ShaderType type, const ShaderModel model)
     return target_name;
 }
 
-std::string compute_defines_hash(const std::vector<CompilerInput>& inputs)
+std::string compute_input_hash(const std::vector<CompilerInput>& inputs)
 {
-    constexpr std::hash<std::string> hasher;
+    constexpr std::hash<std::string_view> hasher;
     size_t combined_hash = 0;
+    const auto combine = [&combined_hash](const size_t hash)
+    {
+        // Boost hash combine
+        combined_hash ^= hash + 0x9e3779b9 + (combined_hash << 6) + (combined_hash >> 2);
+    };
 
     for (const auto& input : inputs)
     {
-        const auto defines = input.get_defines();
-        for (const auto& define : defines)
+        for (const auto& define : input.get_defines())
         {
-            // Boost hash combine
-            combined_hash ^= hasher(define) + 0x9e3779b9 + (combined_hash << 6) + (combined_hash >> 2);
+            combine(hasher(define));
         }
+        for (const auto& include : input.includes)
+        {
+            combine(hasher(include));
+        }
+        combine(hasher(input.get_path()));
+        combine(hasher(input.entry_point));
+        combine(input.optimization);
+        combine(input.flags);
     }
 
     std::ostringstream oss;
@@ -81,11 +92,11 @@ fs::path meta_file_path(const fs::path& output_path)
 }
 
 bool write_meta_file(const fs::path& output_path,
-                     const std::string& defines_hash,
+                     const std::string& input_hash,
                      const std::vector<std::string>& dependencies)
 {
     std::ofstream out(meta_file_path(output_path));
-    out << defines_hash << '\n';
+    out << input_hash << '\n';
     for (const auto& dependency : dependencies)
     {
         out << dependency << '\n';
@@ -102,7 +113,7 @@ bool needs_to_recompile_shader(const fs::path& output_path, const std::vector<Co
 
     std::ifstream meta(meta_file_path(output_path));
     std::string line;
-    if (!std::getline(meta, line) || line != compute_defines_hash(inputs))
+    if (!std::getline(meta, line) || line != compute_input_hash(inputs))
     {
         return true; // Missing or hash mismatch
     }
@@ -183,7 +194,7 @@ bool write_shader_blob(const fs::path& output_path,
         return false;
     }
 
-    return write_meta_file(output_path, compute_defines_hash(inputs), outputs[0].dependencies);
+    return write_meta_file(output_path, compute_input_hash(inputs), outputs[0].dependencies);
 }
 
 } // namespace
