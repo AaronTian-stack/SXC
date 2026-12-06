@@ -7,8 +7,11 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include <magic_enum/magic_enum.hpp>
+
+#include "shader_blob.h"
 
 using namespace SXC;
 
@@ -83,6 +86,83 @@ SlangOptimizationLevel optimization_level(const CompilerInput::Optimization opti
     return SLANG_OPTIMIZATION_LEVEL_DEFAULT;
 }
 
+std::vector<std::byte> collect_attribute_metadata(SlangCompileRequest* const request)
+{
+    std::vector<std::byte> metadata;
+    slang::ProgramLayout* const layout = slang::ProgramLayout::get(request);
+    if (!layout)
+    {
+        return metadata;
+    }
+
+    const auto append_bytes = [&metadata](const void* const data, const size_t size)
+    {
+        const auto* const bytes = static_cast<const std::byte*>(data);
+        metadata.insert(metadata.end(), bytes, bytes + size);
+    };
+    const auto append_value = [&append_bytes](const auto& value)
+    {
+        append_bytes(&value, sizeof(value));
+    };
+
+    const auto entry_count = layout->getEntryPointCount();
+    for (SlangUInt i = 0; i < entry_count; i++)
+    {
+        slang::EntryPointReflection* const entry = layout->getEntryPointByIndex(i);
+        slang::FunctionReflection* const function = entry->getFunction();
+        const uint32_t attribute_count = function ? function->getUserAttributeCount() : 0;
+        if (attribute_count == 0)
+        {
+            continue;
+        }
+
+        const char* const entry_name = entry->getName();
+        append_bytes(entry_name, std::strlen(entry_name) + 1);
+        append_value(attribute_count);
+        for (uint32_t a = 0; a < attribute_count; a++)
+        {
+            slang::UserAttribute* const attribute = function->getUserAttributeByIndex(a);
+            const char* const name = attribute->getName();
+            append_bytes(name, std::strlen(name) + 1);
+
+            const size_t args_size_offset = metadata.size();
+            append_value(uint32_t{0});
+
+            const uint32_t arg_count = attribute->getArgumentCount();
+            for (uint32_t arg = 0; arg < arg_count; arg++)
+            {
+                int integer;
+                float number;
+                size_t length;
+                if (SLANG_SUCCEEDED(attribute->getArgumentValueInt(arg, &integer)))
+                {
+                    append_value(ShaderAttributeArgType::Int);
+                    append_value(static_cast<int32_t>(integer));
+                }
+                else if (SLANG_SUCCEEDED(attribute->getArgumentValueFloat(arg, &number)))
+                {
+                    append_value(ShaderAttributeArgType::Float);
+                    append_value(number);
+                }
+                else if (const char* const string = attribute->getArgumentValueString(arg, &length))
+                {
+                    append_value(ShaderAttributeArgType::String);
+                    append_value(static_cast<uint32_t>(length));
+                    append_bytes(string, length);
+                }
+                else
+                {
+                    assert(false);
+                }
+            }
+
+            const auto args_size = static_cast<uint32_t>(metadata.size() - args_size_offset - sizeof(uint32_t));
+            std::memcpy(metadata.data() + args_size_offset, &args_size, sizeof(args_size));
+        }
+    }
+    return metadata;
+}
+
 void set_diagnostics(SlangCompileRequest* request, CompilerOutput* output, const char* fallback)
 {
     if (const auto diagnostics = spGetDiagnosticOutput(request); diagnostics && diagnostics[0] != '\0')
@@ -120,6 +200,7 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
     output->error_message.clear();
     output->blob.setNull();
     output->dependencies.clear();
+    output->attribute_metadata.clear();
 
     auto request = spCreateCompileRequest(m_session);
     if (!request)
@@ -257,6 +338,8 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
         set_diagnostics(request, output, "SlangShaderCompiler: Compiled bytecode is empty");
         return false;
     }
+
+    output->attribute_metadata = collect_attribute_metadata(request);
 
     const auto dependency_count = spGetDependencyFileCount(request);
     output->dependencies.reserve(dependency_count);

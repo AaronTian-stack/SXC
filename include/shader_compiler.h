@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <span>
 #include <string>
 #include <vector>
@@ -67,6 +68,7 @@ struct CompilerOutput
     // TODO: Use own blob type?
     Slang::ComPtr<ISlangBlob> blob;
     std::vector<std::string> dependencies;
+    std::vector<std::byte> attribute_metadata;
 };
 } // namespace SXC
 

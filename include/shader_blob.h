@@ -4,12 +4,19 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string_view>
+#include <type_traits>
+#include <variant>
 
 namespace SXC
 {
 // SXC shader container layout (.dxbc_blob, .dxil_blob, .spv_blob):
 // [ShaderBlobHeader]
-// [Entry0][Define0_0\0][Define0_1\0]...[EntryN][DefineN_*\0]
+// [Entry0][Define0_0\0]...[Attributes0]
+// [EntryN]...
+// Attributes: one group per entry point that has user attributes:
+//   [entry_name\0][attribute_count u32]
+//     [attribute_name\0][args_size u32][args...]...
 // [Shader0Bytecode][Shader1Bytecode]...[ShaderNBytecode]
 
 using ShaderView = std::span<std::byte>;
@@ -25,11 +32,140 @@ struct ShaderBlobEntry
 {
     uint64_t offset;
     uint64_t size;
+    uint32_t attribute_metadata_size;
     uint32_t define_count;
 };
 
 constexpr uint32_t SHADER_BLOB_MAGIC = 0x53584342; // 'SXCB'
-constexpr uint32_t SHADER_BLOB_VERSION = 3;
+constexpr uint32_t SHADER_BLOB_VERSION = 4;
+
+enum class ShaderAttributeArgType : uint8_t
+{
+    Int = 0,
+    Float = 1,
+    String = 2,
+};
+
+using ShaderAttributeArg = std::variant<int32_t, float, std::string_view>;
+
+namespace detail
+{
+template<typename T> bool read_value(std::span<const std::byte>* remaining, T* value)
+{
+    static_assert(std::is_trivially_copyable_v<T>);
+    if (remaining->size() < sizeof(T))
+    {
+        return false;
+    }
+    std::memcpy(value, remaining->data(), sizeof(T));
+    *remaining = remaining->subspan(sizeof(T));
+    return true;
+}
+
+inline bool read_bytes(std::span<const std::byte>* remaining, const size_t size, std::span<const std::byte>* bytes)
+{
+    if (remaining->size() < size)
+    {
+        return false;
+    }
+    *bytes = remaining->first(size);
+    *remaining = remaining->subspan(size);
+    return true;
+}
+
+inline bool read_cstr(std::span<const std::byte>* remaining, std::string_view* text)
+{
+    const char* const start = reinterpret_cast<const char*>(remaining->data());
+    const char* const end = static_cast<const char*>(std::memchr(start, '\0', remaining->size()));
+    if (!end)
+    {
+        return false;
+    }
+    *text = std::string_view(start, static_cast<size_t>(end - start));
+    *remaining = remaining->subspan(text->size() + 1);
+    return true;
+}
+} // namespace detail
+
+class ShaderAttributeArgs
+{
+public:
+    bool read(ShaderAttributeArg* const arg)
+    {
+        ShaderAttributeArgType type;
+        if (!arg || !detail::read_value(&m_bytes, &type))
+        {
+            return false;
+        }
+        switch (type)
+        {
+        case ShaderAttributeArgType::Int:
+            return detail::read_value(&m_bytes, &arg->emplace<int32_t>());
+        case ShaderAttributeArgType::Float:
+            return detail::read_value(&m_bytes, &arg->emplace<float>());
+        case ShaderAttributeArgType::String:
+        {
+            uint32_t length;
+            std::span<const std::byte> bytes;
+            if (!detail::read_value(&m_bytes, &length) || !detail::read_bytes(&m_bytes, length, &bytes))
+            {
+                return false;
+            }
+            *arg = std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+            return true;
+        }
+        }
+        return false;
+    }
+
+private:
+    friend class ShaderAttributes;
+    std::span<const std::byte> m_bytes;
+};
+
+class ShaderAttributes
+{
+public:
+    bool find(const std::string_view entry, const std::string_view name, ShaderAttributeArgs* const args) const
+    {
+        if (!args)
+        {
+            return false;
+        }
+
+        std::span<const std::byte> remaining = m_bytes;
+        while (!remaining.empty())
+        {
+            std::string_view entry_name;
+            uint32_t attribute_count;
+            if (!detail::read_cstr(&remaining, &entry_name) || !detail::read_value(&remaining, &attribute_count))
+            {
+                return false;
+            }
+            for (uint32_t a = 0; a < attribute_count; a++)
+            {
+                std::string_view attribute_name;
+                uint32_t size;
+                std::span<const std::byte> bytes;
+                if (!detail::read_cstr(&remaining, &attribute_name) || !detail::read_value(&remaining, &size) ||
+                    !detail::read_bytes(&remaining, size, &bytes))
+                {
+                    return false;
+                }
+                if (entry_name == entry && attribute_name == name)
+                {
+                    args->m_bytes = bytes;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+private:
+    friend class ShaderBlob;
+    std::span<const std::byte> m_bytes;
+};
 
 class ShaderBlob
 {
@@ -41,12 +177,14 @@ public:
      * @param out_shader Receives a non-owning view of the selected shader bytecode.
      * @param defines Array of null terminated define strings to match.
      * @param define_count Number of strings in the defines array.
+     * @param out_attributes Optional view over reflected entry-point user attributes.
      * @return Whether matching shader bytecode was found successfully.
      */
     static bool find_shader(const ShaderView& blob,
                             ShaderView* const out_shader,
                             const char* const* defines = nullptr,
-                            const uint32_t define_count = 0)
+                            const uint32_t define_count = 0,
+                            ShaderAttributes* const out_attributes = nullptr)
     {
         if (!out_shader || !blob.data() || blob.size() < sizeof(ShaderBlobHeader) || (!defines && define_count != 0))
         {
@@ -61,21 +199,21 @@ public:
             }
         }
 
-        auto* const base = blob.data();
-        const auto* const end = base + blob.size();
+        std::span<const std::byte> remaining = blob;
         ShaderBlobHeader header{};
-        memcpy(&header, base, sizeof(header));
+        detail::read_value(&remaining, &header);
         if (header.magic != SHADER_BLOB_MAGIC || header.version != SHADER_BLOB_VERSION)
         {
             return false;
         }
 
-        const std::byte* cursor = base + sizeof(ShaderBlobHeader);
         for (uint64_t i = 0; i < header.shader_count; i++)
         {
             ShaderBlobEntry entry{};
             const char* define_list = nullptr;
-            if (!read_entry(&cursor, end, &entry, &define_list))
+            std::span<const std::byte> attributes;
+            if (!read_entry(&remaining, &entry, &define_list) ||
+                !detail::read_bytes(&remaining, entry.attribute_metadata_size, &attributes))
             {
                 return false;
             }
@@ -83,18 +221,18 @@ public:
             bool match = true;
             for (uint32_t requested = 0; requested < define_count; requested++)
             {
-                const auto requested_size = std::strlen(defines[requested]);
+                const std::string_view requested_define = defines[requested];
                 bool found = false;
                 const char* define_cursor = define_list;
                 for (uint32_t d = 0; d < entry.define_count; d++)
                 {
-                    const auto size = std::strlen(define_cursor);
-                    if (size == requested_size && std::memcmp(define_cursor, defines[requested], size) == 0)
+                    const std::string_view entry_define = define_cursor;
+                    if (entry_define == requested_define)
                     {
                         found = true;
                         break;
                     }
-                    define_cursor += size + 1;
+                    define_cursor += entry_define.size() + 1;
                 }
                 if (!found)
                 {
@@ -105,7 +243,15 @@ public:
 
             if (match)
             {
-                return set_shader_view(blob, entry, out_shader);
+                if (!set_shader_view(blob, entry, out_shader))
+                {
+                    return false;
+                }
+                if (out_attributes)
+                {
+                    out_attributes->m_bytes = attributes;
+                }
+                return true;
             }
         }
 
@@ -113,41 +259,30 @@ public:
     }
 
 private:
-    static bool read_entry(const std::byte** cursor,
-                           const std::byte* const end,
+    static bool read_entry(std::span<const std::byte>* const remaining,
                            ShaderBlobEntry* const out_entry,
-                           const char** const out_defines = nullptr)
+                           const char** const out_defines)
     {
-        auto& cursor_ref = *cursor;
-        if (cursor_ref > end || static_cast<size_t>(end - cursor_ref) < sizeof(ShaderBlobEntry))
+        if (!detail::read_value(remaining, out_entry))
         {
             return false;
         }
-
-        memcpy(out_entry, cursor_ref, sizeof(ShaderBlobEntry));
-        cursor_ref += sizeof(*out_entry);
-        if (out_defines)
-        {
-            *out_defines = reinterpret_cast<const char*>(cursor_ref);
-        }
+        *out_defines = reinterpret_cast<const char*>(remaining->data());
 
         for (uint32_t i = 0; i < out_entry->define_count; i++)
         {
-            const auto remaining = static_cast<size_t>(end - cursor_ref);
-            const auto* const terminator = static_cast<const std::byte*>(memchr(cursor_ref, '\0', remaining));
-            if (!terminator)
+            std::string_view define;
+            if (!detail::read_cstr(remaining, &define))
             {
                 return false;
             }
-            cursor_ref = terminator + 1;
         }
         return true;
     }
 
     static bool set_shader_view(const ShaderView& blob, const ShaderBlobEntry& entry, ShaderView* const out_shader)
     {
-        const auto shader_end = entry.offset + entry.size;
-        if (entry.offset > blob.size() || shader_end < entry.offset || shader_end > blob.size())
+        if (entry.offset > blob.size() || entry.size > blob.size() - entry.offset)
         {
             return false;
         }
