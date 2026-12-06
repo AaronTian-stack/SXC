@@ -457,18 +457,16 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
         tbb::make_filter<void, std::vector<CompilerInput>*>(tbb::filter_mode::serial_in_order,
                                                             [&](tbb::flow_control& fc) -> std::vector<CompilerInput>*
                                                             {
-                                                                if (inputs->empty() || index >= inputs->size())
+                                                                while (index < inputs->size())
                                                                 {
-                                                                    fc.stop();
-                                                                    return nullptr;
+                                                                    const auto civ = &(*inputs)[index++];
+                                                                    if (!civ->empty())
+                                                                    {
+                                                                        return civ;
+                                                                    }
                                                                 }
-                                                                const auto civ = &(*inputs)[index++];
-                                                                if (civ->empty())
-                                                                {
-                                                                    fc.stop();
-                                                                    return nullptr;
-                                                                }
-                                                                return civ;
+                                                                fc.stop();
+                                                                return nullptr;
                                                             });
 
     struct OutputPathAndCompilerInputVector
