@@ -289,7 +289,6 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
             program.set_prefix_chars("-+/");
             program.set_assign_chars("=:");
             program.add_argument("-p", "--path").nargs(1).required();
-            program.add_argument("-out", "--output-dir").nargs(1);
             program.add_argument("-e", "--entry-point")
                 .store_into(compiler_input.entry_point) // Store entry point directly
                 .nargs(1);
