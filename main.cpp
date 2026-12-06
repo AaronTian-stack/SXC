@@ -169,6 +169,8 @@ int main(int argc, char* argv[])
             printf("Using shader compiler library: Slang (path unavailable)\n");
         }
 
+        std::filesystem::create_directories(input.output_dir);
+
         const std::optional<fs::path> marker_path = program.present<fs::path>("--create-marker");
         const ShaderResultCount result_count =
             execute_compilation_job(&inputs, input.output_dir, input.force_recompile, input.output_IR, marker_path);
