@@ -35,7 +35,7 @@ target_include_directories(SXC PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${CMAKE_CURRENT_SOURCE_DIR}/external"
 )
-target_link_libraries(SXC PRIVATE TBB::tbb ${SXC_SLANG_LINK_TARGET})
+target_link_libraries(SXC PRIVATE TBB::tbb slang::slang)
 
 if(APPLE)
     set_property(TARGET SXC APPEND PROPERTY BUILD_RPATH "@loader_path")
@@ -56,22 +56,18 @@ if(WIN32)
     add_custom_command(TARGET SXC POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_RUNTIME_DLLS:SXC>
+            ${SXC_SLANG_RUNTIME_FILES}
             $<TARGET_FILE_DIR:SXC>
         COMMAND_EXPAND_LISTS
     )
+else()
     add_custom_command(TARGET SXC POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${SXC_SLANG_GLSLANG_FILE}"
-            $<TARGET_FILE_DIR:SXC>
-    )
-    sxc_stage_dxc_runtime(SXC)
-elseif(UNIX)
-    add_custom_command(TARGET SXC POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_FILE:${SXC_SLANG_LINK_TARGET}>
-            "${SXC_SLANG_GLSLANG_FILE}"
+            $<TARGET_FILE:slang::slang>
+            ${SXC_SLANG_RUNTIME_FILES}
             $<TARGET_FILE:TBB::tbb>
             $<TARGET_FILE_DIR:SXC>
+        COMMAND_EXPAND_LISTS
     )
 endif()
 
@@ -84,16 +80,10 @@ install(FILES include/shader_blob.h
 )
 
 set(SXC_RUNTIME_FILES
-    $<TARGET_FILE:${SXC_SLANG_LINK_TARGET}>
-    ${SXC_SLANG_GLSLANG_FILE}
+    $<TARGET_FILE:slang::slang>
+    ${SXC_SLANG_RUNTIME_FILES}
     $<TARGET_FILE_DIR:SXC>/$<TARGET_FILE_NAME:TBB::tbb>
 )
-if(WIN32)
-    list(APPEND SXC_RUNTIME_FILES
-        "${SXC_SLANG_BINARIES_DIR}/dxcompiler.dll"
-        "${SXC_SLANG_BINARIES_DIR}/dxil.dll"
-    )
-endif()
 install(FILES ${SXC_RUNTIME_FILES}
     DESTINATION ${CMAKE_INSTALL_BINDIR}
 )

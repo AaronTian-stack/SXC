@@ -86,10 +86,10 @@ CMake consumers can then set `SXC_ROOT` to that `sdk` directory and load the exp
 
 ## Building
 
-Clone recursively so the pinned Slang dependency is available, then configure and build with CMake:
+Configure and build with CMake. The first configure downloads pinned prebuilt releases of Slang, DXC (Windows only) and oneTBB:
 
 ```bash
-git clone --recurse-submodules https://github.com/AaronTian-stack/SXC.git
+git clone https://github.com/AaronTian-stack/SXC.git
 cd SXC
 cmake --preset windows-release
 cmake --build build --config Release --target SXC --parallel
@@ -115,6 +115,7 @@ SXC.exe -c shaders.config -sm 6_0 -ir DXIL -out compiled_shaders -i include_dir 
 ## Dependencies
 
 - [Slang](https://github.com/shader-slang/slang) - Apache 2.0 with LLVM Exception
+- [DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler) - University of Illinois/NCSA Open Source License
 - [oneTBB](https://github.com/uxlfoundation/oneTBB) - Apache 2.0 License
 - [argparse](https://github.com/p-ranav/argparse) - MIT License
 - [magic_enum](https://github.com/Neargye/magic_enum) - MIT License
