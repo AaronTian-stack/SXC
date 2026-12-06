@@ -204,9 +204,7 @@ bool write_shader_blob(const fs::path& output_path,
     return write_meta_file(output_path, compute_input_hash(inputs), outputs);
 }
 
-} // namespace
-
-ShaderType SXCJob::to_shader_type(const char* str)
+ShaderType to_shader_type(const char* str)
 {
     if (strcmp(str, "vs") == 0)
     {
@@ -227,7 +225,7 @@ ShaderType SXCJob::to_shader_type(const char* str)
     throw std::runtime_error("Unknown shader type");
 }
 
-const char* SXCJob::shader_type_to_str(const ShaderType type)
+const char* shader_type_to_str(const ShaderType type)
 {
     switch (type)
     {
@@ -242,8 +240,9 @@ const char* SXCJob::shader_type_to_str(const ShaderType type)
     }
     throw std::runtime_error("Unknown shader type");
 }
+} // namespace
 
-int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
+int SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
 {
     assert(compiler_inputs);
     std::ifstream config_file(input.config_path);
@@ -424,10 +423,12 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
     return parse_errors.empty() ? 0 : -1;
 }
 
-fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
-                                          const fs::path& input_path,
-                                          const std::string& output_dir,
-                                          const ShaderIR ir_format)
+namespace
+{
+fs::path get_resolved_output_name(const OutputInfo& info,
+                                  const fs::path& input_path,
+                                  const std::string& output_dir,
+                                  const ShaderIR ir_format)
 {
     // SXC always writes a shader blob container, even for single-variant shaders.
     fs::path filename = input_path.filename();
@@ -467,6 +468,7 @@ fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
 
     return fs::path(output_dir) / filename;
 }
+} // namespace
 
 ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vector<CompilerInput>>* inputs,
                                                const std::string& output_dir,
@@ -522,7 +524,7 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
                 .entry_point = ci.entry_point,
             };
             const fs::path input_path = ci.path;
-            const fs::path output_path = SXCJob::get_resolved_output_name(info, input_path, output_dir, ir_format);
+            const fs::path output_path = get_resolved_output_name(info, input_path, output_dir, ir_format);
 
             if (needs_to_recompile_shader(output_path, *input, force))
             {

@@ -6,7 +6,7 @@
 
 namespace SXC
 {
-class SlangShaderCompiler final : public ShaderCompiler
+class SlangShaderCompiler
 {
     SlangSession* m_session = nullptr;
 
@@ -17,8 +17,8 @@ public:
 
     static bool get_compiler_path(char* buffer, size_t length);
 
-    bool compile(const CompilerInput& input, CompilerOutput* output, ShaderIR ir) override;
+    bool compile(const CompilerInput& input, CompilerOutput* output, ShaderIR ir);
 
-    ~SlangShaderCompiler() override;
+    ~SlangShaderCompiler();
 };
 } // namespace SXC

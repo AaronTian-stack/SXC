@@ -67,12 +67,4 @@ struct CompilerOutput
     Slang::ComPtr<ISlangBlob> blob;
     std::vector<std::string> dependencies;
 };
-
-class ShaderCompiler
-{
-public:
-    // Creates a source blob (DXIL, DXBC, or SPIR-V) from the input
-    virtual bool compile(const CompilerInput& input, CompilerOutput* output, ShaderIR ir) = 0;
-    virtual ~ShaderCompiler() = default;
-};
 } // namespace SXC

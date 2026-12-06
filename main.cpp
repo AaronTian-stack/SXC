@@ -151,7 +151,7 @@ int main(int argc, char* argv[])
         const auto start = std::chrono::steady_clock::now();
 
         tbb::concurrent_vector<std::vector<CompilerInput>> inputs;
-        const auto num_lines = SXCJob::parse_config(input, &inputs);
+        const auto num_lines = parse_config(input, &inputs);
         if (num_lines < 0)
         {
             fprintf(stderr, "Failed to parse config file: %s\n", input.config_path.c_str());
