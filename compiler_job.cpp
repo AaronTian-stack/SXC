@@ -145,6 +145,7 @@ bool write_shader_blob(const fs::path& output_path,
         {
             current_offset += def.size() + 1; // Include null terminator
         }
+        current_offset += outputs[i].attribute_metadata.size();
     }
 
     auto data_offset = current_offset;
@@ -156,6 +157,7 @@ bool write_shader_blob(const fs::path& output_path,
         ShaderBlobEntry entry{
             .offset = data_offset,
             .size = co.blob->getBufferSize(),
+            .attribute_metadata_size = static_cast<uint32_t>(co.attribute_metadata.size()),
             .define_count = static_cast<uint32_t>(defines.size()),
         };
         out.write(reinterpret_cast<const char*>(&entry), sizeof(entry));
@@ -164,6 +166,8 @@ bool write_shader_blob(const fs::path& output_path,
         {
             out.write(def.c_str(), def.size() + 1); // Include null terminator
         }
+        out.write(reinterpret_cast<const char*>(co.attribute_metadata.data()),
+                  static_cast<std::streamsize>(co.attribute_metadata.size()));
 
         data_offset += co.blob->getBufferSize();
     }

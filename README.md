@@ -75,6 +75,31 @@ All shader permutations are compiled and written to a single binary file. Each o
 
 To select a permutation at runtime, call `SXC::ShaderBlob::find_shader()` with its requested defines. The self-contained reader is available at `include/shader_blob.h` and does not depend on QhenkiX.
 
+User attributes declared on entry points are stored with each permutation. Pass a `SXC::ShaderAttributes` to `find_shader()`, then look one up by entry point and attribute name and read its `int`, `float` and `string` arguments in order:
+
+```hlsl
+[__AttributeUsage(_AttributeTargets.Function)]
+struct HintAttribute { int count; float scale; string label; };
+
+[Hint(4, 2.5, "hello")]
+[numthreads(1, 1, 1)]
+void main() {}
+```
+
+```cpp
+SXC::ShaderView shader;
+SXC::ShaderAttributes attributes;
+SXC::ShaderAttributeArgs args;
+SXC::ShaderAttributeArg arg;
+if (SXC::ShaderBlob::find_shader(blob, &shader, nullptr, 0, &attributes) && attributes.find("main", "Hint", &args))
+{
+    while (args.read(&arg))
+    {
+        // arg holds an int32_t, float or std::string_view
+    }
+}
+```
+
 ## SDK package
 
 Build and install SXC to create a platform-specific SDK containing the compiler, its runtime libraries, the shader blob reader, and CMake package metadata:
