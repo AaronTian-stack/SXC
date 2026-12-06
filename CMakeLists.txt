@@ -6,6 +6,7 @@ include(CMakePackageConfigHelpers)
 include(GNUInstallDirs)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/SlangCompiler.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/OneTBB.cmake)
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/HeaderLibraries.cmake)
 
 add_library(SXCShaderBlob INTERFACE)
 add_library(SXC::ShaderBlob ALIAS SXCShaderBlob)
@@ -33,9 +34,13 @@ target_compile_definitions(SXC PRIVATE SXC_VERSION="${PROJECT_VERSION}")
 target_include_directories(SXC PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    "${CMAKE_CURRENT_SOURCE_DIR}/external"
 )
-target_link_libraries(SXC PRIVATE TBB::tbb slang::slang)
+target_link_libraries(SXC PRIVATE
+    argparse::argparse
+    magic_enum::magic_enum
+    TBB::tbb
+    slang::slang
+)
 
 if(APPLE)
     set_property(TARGET SXC APPEND PROPERTY BUILD_RPATH "@loader_path")
