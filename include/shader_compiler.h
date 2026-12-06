@@ -5,10 +5,11 @@
 #include <vector>
 
 #include <slang-com-ptr.h>
+#include <magic_enum/magic_enum.hpp>
 
 namespace SXC
 {
-enum ShaderType : uint8_t
+enum class ShaderType : uint8_t
 {
     VERTEX_SHADER,
     PIXEL_SHADER,
@@ -68,3 +69,21 @@ struct CompilerOutput
     std::vector<std::string> dependencies;
 };
 } // namespace SXC
+
+template<>
+constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<SXC::ShaderType>(
+    const SXC::ShaderType type) noexcept
+{
+    switch (type)
+    {
+    case SXC::ShaderType::VERTEX_SHADER:
+        return "vs";
+    case SXC::ShaderType::PIXEL_SHADER:
+        return "ps";
+    case SXC::ShaderType::COMPUTE_SHADER:
+        return "cs";
+    case SXC::ShaderType::LIBRARY_SHADER:
+        return "lib";
+    }
+    return default_tag;
+}

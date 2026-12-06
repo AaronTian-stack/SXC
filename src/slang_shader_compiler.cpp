@@ -58,11 +58,11 @@ SlangStage shader_stage(const ShaderType type)
 {
     switch (type)
     {
-    case VERTEX_SHADER:
+    case ShaderType::VERTEX_SHADER:
         return SLANG_STAGE_VERTEX;
-    case PIXEL_SHADER:
+    case ShaderType::PIXEL_SHADER:
         return SLANG_STAGE_FRAGMENT;
-    case COMPUTE_SHADER:
+    case ShaderType::COMPUTE_SHADER:
         return SLANG_STAGE_COMPUTE;
     }
     // Library shaders don't have an entrypoint
@@ -255,8 +255,9 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
 
     if (ir == ShaderIR::SPIRV)
     {
-        const auto option_count = input.shader_type == VERTEX_SHADER ? static_cast<int>(SPIRV_OPTIONS.size())
-                                                                     : static_cast<int>(SPIRV_OPTIONS.size() - 1);
+        const auto option_count = input.shader_type == ShaderType::VERTEX_SHADER
+                                    ? static_cast<int>(SPIRV_OPTIONS.size())
+                                    : static_cast<int>(SPIRV_OPTIONS.size() - 1);
         if (SLANG_FAILED(spProcessCommandLineArguments(request, SPIRV_OPTIONS.data(), option_count)))
         {
             set_diagnostics(request, output, "SlangShaderCompiler: Invalid SPIR-V compiler options");
@@ -270,7 +271,7 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
     const auto translation_unit = spAddTranslationUnit(request, source_language, nullptr);
     spAddTranslationUnitSourceFile(request, translation_unit, input_path_string.c_str());
 
-    const bool is_library = input.shader_type == LIBRARY_SHADER;
+    const bool is_library = input.shader_type == ShaderType::LIBRARY_SHADER;
     int entry_point_index = -1;
     if (is_library)
     {
