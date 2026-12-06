@@ -226,7 +226,6 @@ bool SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector
 
                           const auto& arg = args[i];
                           argparse::ArgumentParser program("config");
-                          program.set_prefix_chars("-+/");
                           program.set_assign_chars("=:");
                           program.add_argument("-p", "--path").nargs(1).required();
                           program.add_argument("-e", "--entry-point")
