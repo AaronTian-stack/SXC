@@ -232,14 +232,14 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
         spAddSearchPath(request, include.c_str());
     }
 
-    const auto input_path = std::filesystem::path(input.get_path());
+    const auto input_path = std::filesystem::path(input.path);
     if (input_path.has_parent_path())
     {
         const auto input_directory = input_path.parent_path().string();
         spAddSearchPath(request, input_directory.c_str());
     }
 
-    const auto defines = input.get_defines();
+    const auto& defines = input.defines;
     for (const auto& define : defines)
     {
         const auto separator = define.find('=');

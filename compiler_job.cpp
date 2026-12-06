@@ -66,7 +66,7 @@ std::string compute_input_hash(const std::vector<CompilerInput>& inputs)
 
     for (const auto& input : inputs)
     {
-        for (const auto& define : input.get_defines())
+        for (const auto& define : input.defines)
         {
             combine(hasher(define));
         }
@@ -74,7 +74,7 @@ std::string compute_input_hash(const std::vector<CompilerInput>& inputs)
         {
             combine(hasher(include));
         }
-        combine(hasher(input.get_path()));
+        combine(hasher(input.path));
         combine(hasher(input.entry_point));
         combine(input.optimization);
         combine(input.flags);
@@ -162,7 +162,7 @@ bool write_shader_blob(const fs::path& output_path,
     {
         current_offset += sizeof(ShaderBlobEntry);
 
-        const auto defines = inputs[i].get_defines();
+        const auto& defines = inputs[i].defines;
         for (const auto& def : defines)
         {
             current_offset += def.size() + 1; // Include null terminator
@@ -174,7 +174,7 @@ bool write_shader_blob(const fs::path& output_path,
     for (size_t i = 0; i < outputs.size(); i++)
     {
         const auto& co = outputs[i];
-        const auto defines = inputs[i].get_defines();
+        const auto& defines = inputs[i].defines;
         ShaderBlobEntry entry{
             .offset = data_offset,
             .size = co.blob->getBufferSize(),
@@ -391,8 +391,8 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
                     if (per_compile_defines.size() == parsed_defines.size())
                     {
                         CompilerInput input_copy = compiler_input;
-                        input_copy.path_and_defines = Owning{.path = program.get<std::string>("--path"),
-                                                             .defines = per_compile_defines};
+                        input_copy.path = program.get<std::string>("--path");
+                        input_copy.defines = per_compile_defines;
                         inputs.push_back(std::move(input_copy));
                         return;
                     }
@@ -521,7 +521,7 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
                 .st = ci.shader_type,
                 .entry_point = ci.entry_point,
             };
-            const fs::path input_path = ci.get_path();
+            const fs::path input_path = ci.path;
             const fs::path output_path = SXCJob::get_resolved_output_name(info, input_path, output_dir, ir_format);
 
             if (needs_to_recompile_shader(output_path, *input, force))
@@ -571,14 +571,14 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
                                   {
                                       printf("Permutation #%zu: Compiling shader: %s %s\n",
                                              i,
-                                             input.get_path().data(),
+                                             input.path.c_str(),
                                              tm.data());
                                   }
                                   else
                                   {
                                       printf("Permutation #%zu: Compiling shader: %s %s %s\n",
                                              i,
-                                             input.get_path().data(),
+                                             input.path.c_str(),
                                              tm.data(),
                                              out.error_message.data());
                                   }
