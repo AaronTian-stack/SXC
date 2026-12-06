@@ -1,5 +1,8 @@
 #pragma once
 
+#include <filesystem>
+#include <optional>
+
 #include <slang.h>
 
 #include <shader_compiler.h>
@@ -15,10 +18,10 @@ public:
     SlangShaderCompiler(const SlangShaderCompiler&) = delete;
     SlangShaderCompiler& operator=(const SlangShaderCompiler&) = delete;
 
-    static bool get_compiler_path(char* buffer, size_t length);
-
     bool compile(const CompilerInput& input, CompilerOutput* output, ShaderIR ir);
 
     ~SlangShaderCompiler();
 };
+// Path of the loaded Slang library, if the OS can report it
+std::optional<std::filesystem::path> get_compiler_path();
 } // namespace SXC

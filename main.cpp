@@ -157,13 +157,9 @@ int main(int argc, char* argv[])
             return EXIT_FAILURE;
         }
 
-        std::array<char, 4096> name_buffer;
-#ifdef __linux__
-        static_assert(name_buffer.size() >= PATH_MAX);
-#endif
-        if (SlangShaderCompiler::get_compiler_path(name_buffer.data(), name_buffer.size()))
+        if (const auto compiler_path = get_compiler_path())
         {
-            printf("Using shader compiler library:\nSlang: %s\n", name_buffer.data());
+            printf("Using shader compiler library:\nSlang: %s\n", compiler_path->string().c_str());
         }
         else
         {

@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include <magic_enum/magic_enum.hpp>
@@ -14,7 +15,7 @@
 #include <windows.h>
 #elif defined(__APPLE__) || defined(__linux__)
 #include <dlfcn.h>
-#include <climits>
+#include <cstdlib>
 #endif
 
 using namespace SXC;
@@ -121,45 +122,50 @@ SlangShaderCompiler::~SlangShaderCompiler()
     }
 }
 
-bool SlangShaderCompiler::get_compiler_path(char* buffer, const size_t length)
+std::optional<std::filesystem::path> SXC::get_compiler_path()
 {
-    if (!buffer || length == 0)
-    {
-        return false;
-    }
-
 #if defined(_WIN32) || defined(_WIN64)
     HMODULE slang_module = nullptr;
     constexpr auto flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-    if (GetModuleHandleExA(flags, reinterpret_cast<LPCSTR>(&spCreateSession), &slang_module))
+    if (!GetModuleHandleExW(flags, reinterpret_cast<LPCWSTR>(&spCreateSession), &slang_module))
     {
-        const auto result = GetModuleFileNameA(slang_module, buffer, static_cast<DWORD>(length));
-        return result != 0 && result < length;
+        return std::nullopt;
     }
-    return false;
+
+    // Grow the buffer until the whole path fits
+    std::wstring path(MAX_PATH, L'\0');
+    while (true)
+    {
+        const auto size = GetModuleFileNameW(slang_module, path.data(), static_cast<DWORD>(path.size()));
+        if (size == 0)
+        {
+            return std::nullopt;
+        }
+        if (size < path.size())
+        {
+            path.resize(size);
+            return std::filesystem::path(std::move(path));
+        }
+        path.resize(path.size() * 2);
+    }
 #elif defined(__APPLE__) || defined(__linux__)
     Dl_info info{};
     if (dladdr(reinterpret_cast<const void*>(&spCreateSession), &info) == 0 || !info.dli_fname)
     {
-        return false;
+        return std::nullopt;
     }
 
-    std::array<char, PATH_MAX> resolved_path{};
-    if (!realpath(info.dli_fname, resolved_path.data()))
+    char* const resolved_path = realpath(info.dli_fname, nullptr);
+    if (!resolved_path)
     {
-        return false;
+        return std::nullopt;
     }
 
-    const auto path_length = std::strlen(resolved_path.data());
-    if (path_length + 1 > length)
-    {
-        return false;
-    }
-
-    std::memcpy(buffer, resolved_path.data(), path_length + 1);
-    return true;
+    std::filesystem::path path(resolved_path);
+    free(resolved_path);
+    return path;
 #else
-    return false;
+    return std::nullopt;
 #endif
 }
 
