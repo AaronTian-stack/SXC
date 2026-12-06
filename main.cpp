@@ -32,12 +32,7 @@ int main(int argc, char* argv[])
 
         program.add_argument("--create-marker")
             .nargs(1)
-            .help("create a marker file before writing a recompiled shader")
-            .action(
-                [](const std::string& path)
-                {
-                    return std::filesystem::absolute(path);
-                });
+            .help("create a marker file before writing a recompiled shader");
 
         program.add_argument("-o", "--optimization")
             .choices("O0", "O1", "O2", "O3")
@@ -168,7 +163,7 @@ int main(int argc, char* argv[])
 
         std::filesystem::create_directories(input.output_dir);
 
-        const std::optional<fs::path> marker_path = program.present<fs::path>("--create-marker");
+        const std::optional<fs::path> marker_path = program.present<std::string>("--create-marker");
         const ShaderResultCount result_count =
             execute_compilation_job(&inputs, input.output_dir, input.force_recompile, input.output_IR, marker_path);
 
