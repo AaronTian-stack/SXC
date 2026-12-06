@@ -36,7 +36,7 @@ struct CompilerInput
 {
     std::string path;
     std::vector<std::string> defines;
-    std::string entry_point = "main";
+    std::string entry_point;
     std::span<const std::string> includes;
     ShaderModel shader_model;
     ShaderType shader_type;

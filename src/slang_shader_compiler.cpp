@@ -195,17 +195,11 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
         target = SLANG_SPIRV;
         break;
     default:
-        output->error_message = "SlangShaderCompiler: Unsupported shader IR";
+        assert(false);
         return false;
     }
     const auto target_index = spAddCodeGenTarget(request, target);
     const auto profile_name = shader_profile(input.shader_model);
-    if (profile_name[0] == '\0')
-    {
-        output->error_message = "SlangShaderCompiler: Unsupported shader model";
-        return false;
-    }
-
     const auto profile = spFindProfile(m_session, profile_name.data());
     if (profile == SLANG_PROFILE_UNKNOWN)
     {

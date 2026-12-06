@@ -161,7 +161,6 @@ bool write_shader_blob(const fs::path& output_path,
 
         for (const auto& def : defines)
         {
-            assert(def.size() + 1 <= std::numeric_limits<long long>::max());
             out.write(def.c_str(), def.size() + 1); // Include null terminator
         }
 
@@ -370,10 +369,7 @@ fs::path get_resolved_output_name(const CompilerInput& input, const std::string&
 {
     // SXC always writes a shader blob container, even for single-variant shaders.
     fs::path filename = fs::path(input.path).filename();
-    if (filename.has_extension())
-    {
-        filename.replace_extension();
-    }
+    filename.replace_extension();
 
     filename += "_";
     filename += shader_target_name(input.shader_type, input.shader_model);
