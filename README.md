@@ -86,8 +86,6 @@ CMake consumers can then set `SXC_ROOT` to that `sdk` directory and load the exp
 
 ## Building
 
-Configure and build with CMake. The first configure downloads pinned prebuilt releases of Slang, DXC (Windows only) and oneTBB:
-
 ```bash
 git clone https://github.com/AaronTian-stack/SXC.git
 cd SXC
