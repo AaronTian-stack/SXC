@@ -2,9 +2,6 @@ include_guard(GLOBAL)
 
 include(FetchContent)
 
-# Header-only dependencies. SOURCE_SUBDIR points at a folder that does not exist so CMake only
-# downloads them, and each one gets a plain INTERFACE target instead of its own CMake project.
-
 FetchContent_Declare(sxc_argparse
     URL "https://github.com/p-ranav/argparse/archive/refs/tags/v3.2.tar.gz"
     URL_HASH "SHA256=9dcb3d8ce0a41b2a48ac8baa54b51a9f1b6a2c52dd374e28cc713bab0568ec98"
