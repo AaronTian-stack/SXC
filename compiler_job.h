@@ -26,40 +26,7 @@ struct CLIInput
     ShaderIR output_IR;
 };
 
-struct CompilerInputFile
-{
-    CompilerInput input;
-    std::filesystem::path output_path;
-};
-
-struct OutputInfo
-{
-    ShaderModel sm;
-    ShaderType st;
-    std::string_view entry_point;
-};
-
-class SXCJob
-{
-    struct ConfigLineInput
-    {
-        std::optional<std::string> output_dir; // Overrides CLIInput output directory
-        std::string entry_point;
-        std::optional<std::vector<std::string>> defines;         // List of range of possible range of values
-        std::optional<CompilerInput::Optimization> optimization; // Overrides CLIInput optimization
-        ShaderType shader_type;
-    };
-
-    static ShaderType to_shader_type(const char* str);
-    static const char* shader_type_to_str(ShaderType type);
-
-public:
-    static fs::path get_resolved_output_name(const OutputInfo& info,
-                                             const fs::path& input_path,
-                                             const std::string& output_dir,
-                                             ShaderIR ir_format);
-    static int parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs);
-};
+bool parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs);
 
 struct ShaderResultCount
 {

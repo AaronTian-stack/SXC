@@ -36,6 +36,7 @@ The output consists of one or more container files, each holding one or more nat
 - `-dbg, --embed-debug`: Embed target-native debug information in all shaders
 - `-f, --force`: Force recompilation of shaders even if up-to-date
 - `-o, --optimization`: Default optimization level (O0, O1, O2, O3) [default: O3]
+- `--create-marker`: Create this file before writing the first recompiled shader
 
 **Note**: Paths are resolved relative to the configuration file's directory location.
 

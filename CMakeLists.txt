@@ -48,7 +48,6 @@ if(APPLE)
 elseif(UNIX)
     set_property(TARGET SXC APPEND PROPERTY BUILD_RPATH "$ORIGIN")
     set_property(TARGET SXC APPEND PROPERTY INSTALL_RPATH "$ORIGIN")
-    target_link_libraries(SXC PRIVATE dl)
 endif()
 
 if(MSVC)

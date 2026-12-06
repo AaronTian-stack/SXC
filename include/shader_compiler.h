@@ -2,14 +2,14 @@
 
 #include <span>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include <slang-com-ptr.h>
+#include <magic_enum/magic_enum.hpp>
 
 namespace SXC
 {
-enum ShaderType : uint8_t
+enum class ShaderType : uint8_t
 {
     VERTEX_SHADER,
     PIXEL_SHADER,
@@ -32,22 +32,11 @@ enum class ShaderModel
     SM_6_9,
 };
 
-struct NonOwning
-{
-    const std::string_view path;
-    std::span<const std::string> defines;
-};
-
-struct Owning
+struct CompilerInput
 {
     std::string path;
     std::vector<std::string> defines;
-};
-
-struct CompilerInput
-{
-    std::variant<NonOwning, Owning> path_and_defines;
-    std::string entry_point = "main";
+    std::string entry_point;
     std::span<const std::string> includes;
     ShaderModel shader_model;
     ShaderType shader_type;
@@ -63,35 +52,6 @@ struct CompilerInput
         O2,
         O3
     } optimization = O3;
-
-    std::string_view get_path() const
-    {
-        switch (path_and_defines.index())
-        {
-        case 0: // NonOwning
-            return std::get<NonOwning>(path_and_defines).path;
-        case 1: // Owning
-            return std::string_view{std::get<Owning>(path_and_defines).path};
-        default:
-            return {};
-        }
-    }
-
-    std::span<const std::string> get_defines() const
-    {
-        switch (path_and_defines.index())
-        {
-        case 0: // NonOwning
-            return std::get<NonOwning>(path_and_defines).defines;
-        case 1: // Owning
-        {
-            const auto& defs = std::get<Owning>(path_and_defines).defines;
-            return std::span(defs.data(), defs.size());
-        }
-        default:
-            return {};
-        }
-    }
 };
 
 enum class ShaderIR : uint8_t
@@ -108,12 +68,22 @@ struct CompilerOutput
     Slang::ComPtr<ISlangBlob> blob;
     std::vector<std::string> dependencies;
 };
-
-class ShaderCompiler
-{
-public:
-    // Creates a source blob (DXIL, DXBC, or SPIR-V) from the input
-    virtual bool compile(const CompilerInput& input, CompilerOutput* output, ShaderIR ir) = 0;
-    virtual ~ShaderCompiler() = default;
-};
 } // namespace SXC
+
+template<>
+constexpr magic_enum::customize::customize_t magic_enum::customize::enum_name<SXC::ShaderType>(
+    const SXC::ShaderType type) noexcept
+{
+    switch (type)
+    {
+    case SXC::ShaderType::VERTEX_SHADER:
+        return "vs";
+    case SXC::ShaderType::PIXEL_SHADER:
+        return "ps";
+    case SXC::ShaderType::COMPUTE_SHADER:
+        return "cs";
+    case SXC::ShaderType::LIBRARY_SHADER:
+        return "lib";
+    }
+    return default_tag;
+}

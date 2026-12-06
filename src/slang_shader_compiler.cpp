@@ -1,5 +1,6 @@
 #include "slang_shader_compiler.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -9,18 +10,11 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#if defined(_WIN32) || defined(_WIN64)
-#include <windows.h>
-#elif defined(__APPLE__) || defined(__linux__)
-#include <dlfcn.h>
-#include <climits>
-#endif
-
 using namespace SXC;
 
 namespace
 {
-constexpr std::array<const char*, 17> SPIRV_OPTIONS{
+constexpr std::array<const char*, 16> SPIRV_OPTIONS{
     "-fvk-use-dx-layout",
     "-fvk-use-dx-position-w",
     "-fspv-reflect",
@@ -37,6 +31,9 @@ constexpr std::array<const char*, 17> SPIRV_OPTIONS{
     "0",
     "all",
     "-fvk-use-entrypoint-name",
+};
+
+constexpr std::array<const char*, 1> SPIRV_VERTEX_OPTIONS{
     "-fvk-invert-y",
 };
 
@@ -58,11 +55,11 @@ SlangStage shader_stage(const ShaderType type)
 {
     switch (type)
     {
-    case VERTEX_SHADER:
+    case ShaderType::VERTEX_SHADER:
         return SLANG_STAGE_VERTEX;
-    case PIXEL_SHADER:
+    case ShaderType::PIXEL_SHADER:
         return SLANG_STAGE_FRAGMENT;
-    case COMPUTE_SHADER:
+    case ShaderType::COMPUTE_SHADER:
         return SLANG_STAGE_COMPUTE;
     }
     // Library shaders don't have an entrypoint
@@ -117,48 +114,6 @@ SlangShaderCompiler::~SlangShaderCompiler()
     }
 }
 
-bool SlangShaderCompiler::get_compiler_path(char* buffer, const size_t length)
-{
-    if (!buffer || length == 0)
-    {
-        return false;
-    }
-
-#if defined(_WIN32) || defined(_WIN64)
-    HMODULE slang_module = nullptr;
-    constexpr auto flags = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
-    if (GetModuleHandleExA(flags, reinterpret_cast<LPCSTR>(&spCreateSession), &slang_module))
-    {
-        const auto result = GetModuleFileNameA(slang_module, buffer, static_cast<DWORD>(length));
-        return result != 0 && result < length;
-    }
-    return false;
-#elif defined(__APPLE__) || defined(__linux__)
-    Dl_info info{};
-    if (dladdr(reinterpret_cast<const void*>(&spCreateSession), &info) == 0 || !info.dli_fname)
-    {
-        return false;
-    }
-
-    std::array<char, PATH_MAX> resolved_path{};
-    if (!realpath(info.dli_fname, resolved_path.data()))
-    {
-        return false;
-    }
-
-    const auto path_length = std::strlen(resolved_path.data());
-    if (path_length + 1 > length)
-    {
-        return false;
-    }
-
-    std::memcpy(buffer, resolved_path.data(), path_length + 1);
-    return true;
-#else
-    return false;
-#endif
-}
-
 bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* output, const ShaderIR ir)
 {
     assert(output);
@@ -195,17 +150,11 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
         target = SLANG_SPIRV;
         break;
     default:
-        output->error_message = "SlangShaderCompiler: Unsupported shader IR";
+        assert(false);
         return false;
     }
     const auto target_index = spAddCodeGenTarget(request, target);
     const auto profile_name = shader_profile(input.shader_model);
-    if (profile_name[0] == '\0')
-    {
-        output->error_message = "SlangShaderCompiler: Unsupported shader model";
-        return false;
-    }
-
     const auto profile = spFindProfile(m_session, profile_name.data());
     if (profile == SLANG_PROFILE_UNKNOWN)
     {
@@ -232,14 +181,14 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
         spAddSearchPath(request, include.c_str());
     }
 
-    const auto input_path = std::filesystem::path(input.get_path());
+    const auto input_path = std::filesystem::path(input.path);
     if (input_path.has_parent_path())
     {
         const auto input_directory = input_path.parent_path().string();
         spAddSearchPath(request, input_directory.c_str());
     }
 
-    const auto defines = input.get_defines();
+    const auto& defines = input.defines;
     for (const auto& define : defines)
     {
         const auto separator = define.find('=');
@@ -255,9 +204,14 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
 
     if (ir == ShaderIR::SPIRV)
     {
-        const auto option_count = input.shader_type == VERTEX_SHADER ? static_cast<int>(SPIRV_OPTIONS.size())
-                                                                     : static_cast<int>(SPIRV_OPTIONS.size() - 1);
-        if (SLANG_FAILED(spProcessCommandLineArguments(request, SPIRV_OPTIONS.data(), option_count)))
+        std::array<const char*, SPIRV_OPTIONS.size() + SPIRV_VERTEX_OPTIONS.size()> options{};
+        auto option_end = std::ranges::copy(SPIRV_OPTIONS, options.begin()).out;
+        if (input.shader_type == ShaderType::VERTEX_SHADER)
+        {
+            option_end = std::ranges::copy(SPIRV_VERTEX_OPTIONS, option_end).out;
+        }
+        const auto option_count = static_cast<int>(option_end - options.begin());
+        if (SLANG_FAILED(spProcessCommandLineArguments(request, options.data(), option_count)))
         {
             set_diagnostics(request, output, "SlangShaderCompiler: Invalid SPIR-V compiler options");
             return false;
@@ -270,7 +224,7 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
     const auto translation_unit = spAddTranslationUnit(request, source_language, nullptr);
     spAddTranslationUnitSourceFile(request, translation_unit, input_path_string.c_str());
 
-    const bool is_library = input.shader_type == LIBRARY_SHADER;
+    const bool is_library = input.shader_type == ShaderType::LIBRARY_SHADER;
     int entry_point_index = -1;
     if (is_library)
     {

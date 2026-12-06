@@ -1,10 +1,11 @@
 #include "compiler_job.h"
 
-#include <tbb/concurrent_hash_map.h>
 #include <tbb/concurrent_vector.h>
 #include <tbb/enumerable_thread_specific.h>
-#include <tbb/parallel_for_each.h>
+#include <tbb/parallel_for.h>
 #include <tbb/parallel_pipeline.h>
+#include <atomic>
+#include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -27,31 +28,8 @@ namespace
 {
 std::string shader_target_name(const ShaderType type, const ShaderModel model)
 {
-    const auto model_name = magic_enum::enum_name(model);
-    assert(model_name.size() == 6);
-
-    if (type == LIBRARY_SHADER)
-    {
-        return "lib" + std::string(model_name.substr(model_name.find('_')));
-    }
-
-    auto target_name = std::string(model_name);
-    target_name[1] = 's';
-    switch (type)
-    {
-    case VERTEX_SHADER:
-        target_name[0] = 'v';
-        break;
-    case PIXEL_SHADER:
-        target_name[0] = 'p';
-        break;
-    case COMPUTE_SHADER:
-        target_name[0] = 'c';
-        break;
-    case LIBRARY_SHADER:
-        break;
-    }
-    return target_name;
+    // e.g. vs_6_6 from vs and SM_6_6
+    return std::string(magic_enum::enum_name(type)) + std::string(magic_enum::enum_name(model).substr(2));
 }
 
 std::string compute_input_hash(const std::vector<CompilerInput>& inputs)
@@ -66,7 +44,7 @@ std::string compute_input_hash(const std::vector<CompilerInput>& inputs)
 
     for (const auto& input : inputs)
     {
-        for (const auto& define : input.get_defines())
+        for (const auto& define : input.defines)
         {
             combine(hasher(define));
         }
@@ -74,7 +52,7 @@ std::string compute_input_hash(const std::vector<CompilerInput>& inputs)
         {
             combine(hasher(include));
         }
-        combine(hasher(input.get_path()));
+        combine(hasher(input.path));
         combine(hasher(input.entry_point));
         combine(input.optimization);
         combine(input.flags);
@@ -162,7 +140,7 @@ bool write_shader_blob(const fs::path& output_path,
     {
         current_offset += sizeof(ShaderBlobEntry);
 
-        const auto defines = inputs[i].get_defines();
+        const auto& defines = inputs[i].defines;
         for (const auto& def : defines)
         {
             current_offset += def.size() + 1; // Include null terminator
@@ -174,7 +152,7 @@ bool write_shader_blob(const fs::path& output_path,
     for (size_t i = 0; i < outputs.size(); i++)
     {
         const auto& co = outputs[i];
-        const auto defines = inputs[i].get_defines();
+        const auto& defines = inputs[i].defines;
         ShaderBlobEntry entry{
             .offset = data_offset,
             .size = co.blob->getBufferSize(),
@@ -184,7 +162,6 @@ bool write_shader_blob(const fs::path& output_path,
 
         for (const auto& def : defines)
         {
-            assert(def.size() + 1 <= std::numeric_limits<long long>::max());
             out.write(def.c_str(), def.size() + 1); // Include null terminator
         }
 
@@ -206,51 +183,14 @@ bool write_shader_blob(const fs::path& output_path,
 
 } // namespace
 
-ShaderType SXCJob::to_shader_type(const char* str)
-{
-    if (strcmp(str, "vs") == 0)
-    {
-        return VERTEX_SHADER;
-    }
-    if (strcmp(str, "ps") == 0)
-    {
-        return PIXEL_SHADER;
-    }
-    if (strcmp(str, "cs") == 0)
-    {
-        return COMPUTE_SHADER;
-    }
-    if (strcmp(str, "lib") == 0 || strcmp(str, "library") == 0)
-    {
-        return LIBRARY_SHADER;
-    }
-    throw std::runtime_error("Unknown shader type");
-}
-
-const char* SXCJob::shader_type_to_str(const ShaderType type)
-{
-    switch (type)
-    {
-    case VERTEX_SHADER:
-        return "_vs_";
-    case PIXEL_SHADER:
-        return "_ps_";
-    case COMPUTE_SHADER:
-        return "_cs_";
-    case LIBRARY_SHADER:
-        return "_lib_";
-    }
-    throw std::runtime_error("Unknown shader type");
-}
-
-int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
+bool SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
 {
     assert(compiler_inputs);
     std::ifstream config_file(input.config_path);
     if (!config_file.is_open())
     {
         fprintf(stderr, "Failed to open config file: %s\n", input.config_path.c_str());
-        return -1;
+        return false;
     }
 
     std::vector<std::vector<std::string>> args;
@@ -271,183 +211,174 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
 
     tbb::concurrent_vector<std::pair<size_t, std::string>> parse_errors;
 
-    tbb::parallel_for(
-        static_cast<size_t>(0),
-        args.size(),
-        [&](size_t i)
-        {
-            CompilerInput compiler_input{
-                .includes = input.include_paths,
-                .shader_model = input.shader_model,
-                // shader type determined below
-                .flags = input.embed_debug ? CompilerInput::ShaderFlags::DEBUG : CompilerInput::ShaderFlags::NONE,
-                .optimization = input.optimization, // May be overridden by config
-            };
+    tbb::parallel_for(static_cast<size_t>(0),
+                      args.size(),
+                      [&](size_t i)
+                      {
+                          CompilerInput compiler_input{
+                              .includes = input.include_paths,
+                              .shader_model = input.shader_model,
+                              // shader type determined below
+                              .flags = input.embed_debug ? CompilerInput::ShaderFlags::DEBUG
+                                                         : CompilerInput::ShaderFlags::NONE,
+                              .optimization = input.optimization, // May be overridden by config
+                          };
 
-            const auto& arg = args[i];
-            argparse::ArgumentParser program("config");
-            program.set_prefix_chars("-+/");
-            program.set_assign_chars("=:");
-            program.add_argument("-p", "--path").nargs(1).required();
-            program.add_argument("-e", "--entry-point")
-                .store_into(compiler_input.entry_point) // Store entry point directly
-                .nargs(1);
-            program.add_argument("-d", "--define").default_value(std::vector<std::string>{}).append();
-            program.add_argument("-o", "--optimization").choices("O0", "O1", "O2", "O3").nargs(1);
-            program.add_argument("-st", "--shader-type").required();
+                          const auto& arg = args[i];
+                          argparse::ArgumentParser program("config");
+                          program.set_assign_chars("=:");
+                          program.add_argument("-p", "--path").nargs(1).required();
+                          program.add_argument("-e", "--entry-point")
+                              .store_into(compiler_input.entry_point) // Store entry point directly
+                              .nargs(1);
+                          program.add_argument("-d", "--define").default_value(std::vector<std::string>{}).append();
+                          program.add_argument("-o", "--optimization").choices("O0", "O1", "O2", "O3").nargs(1);
+                          program.add_argument("-st", "--shader-type").choices("vs", "ps", "cs", "lib").required();
 
-            try
-            {
-                program.parse_args(arg);
+                          try
+                          {
+                              program.parse_args(arg);
 
-                compiler_input.shader_type = to_shader_type(program.get<std::string>("--shader-type").c_str());
+                              compiler_input.shader_type =
+                                  magic_enum::enum_cast<ShaderType>(program.get<std::string>("--shader-type")).value();
 
-                if (const auto optimization = program.present<std::string>("--optimization"))
-                {
-                    compiler_input.optimization =
-                        magic_enum::enum_cast<CompilerInput::Optimization>(*optimization).value();
-                }
+                              if (const auto optimization = program.present<std::string>("--optimization"))
+                              {
+                                  compiler_input.optimization =
+                                      magic_enum::enum_cast<CompilerInput::Optimization>(*optimization).value();
+                              }
 
-                // Enforce entry-point for non-library shaders
-                const auto ep_present = program.present<std::string>("--entry-point");
-                if (compiler_input.shader_type != LIBRARY_SHADER && !ep_present.has_value())
-                {
-                    throw std::runtime_error("-e: required.");
-                }
+                              // Enforce entry-point for non-library shaders
+                              const auto ep_present = program.present<std::string>("--entry-point");
+                              if (compiler_input.shader_type != ShaderType::LIBRARY_SHADER && !ep_present.has_value())
+                              {
+                                  throw std::runtime_error("-e: required.");
+                              }
 
-                // Could be {1,2,3} format
-                // Strings may get moved out so invalid after expand_defines routine
-                auto defines = program.get<std::vector<std::string>>("--define");
+                              // Could be {1,2,3} format
+                              // Strings may get moved out so invalid after expand_defines routine
+                              auto defines = program.get<std::vector<std::string>>("--define");
 
-                std::vector<std::vector<std::string>> parsed_defines;
-                parsed_defines.reserve(defines.size() + input.global_defines.size());
-                auto expand_defines = [&parsed_defines](auto self, std::string& d)
-                {
-                    auto& current_defines_list = parsed_defines.back();
+                              std::vector<std::vector<std::string>> parsed_defines;
+                              parsed_defines.reserve(defines.size() + input.global_defines.size());
+                              auto expand_defines = [&parsed_defines](auto self, std::string& d)
+                              {
+                                  auto& current_defines_list = parsed_defines.back();
 
-                    const auto opening = d.find('{');
+                                  const auto opening = d.find('{');
 
-                    if (opening == std::string::npos)
-                    {
-                        current_defines_list.push_back(std::move(d));
-                        return;
-                    }
+                                  if (opening == std::string::npos)
+                                  {
+                                      current_defines_list.push_back(std::move(d));
+                                      return;
+                                  }
 
-                    const auto closing = d.find('}', opening);
-                    if (closing == std::string::npos)
-                    {
-                        // The entire line will fail which could cause multiple compiles to be missed
-                        throw std::runtime_error("Missing '}' in define: " + d);
-                    }
+                                  const auto closing = d.find('}', opening);
+                                  if (closing == std::string::npos)
+                                  {
+                                      // The entire line will fail which could cause multiple compiles to be missed
+                                      throw std::runtime_error("Missing '}' in define: " + d);
+                                  }
 
-                    size_t current = opening + 1;
-                    while (true)
-                    {
-                        size_t comma = d.find(',', current);
-                        if (comma == std::string::npos || comma > closing)
-                        {
-                            comma = closing;
-                        }
-                        // Precompute the size for the new string to minimize allocations
-                        const size_t prefix_len = opening;
-                        const size_t middle_len = comma - current;
-                        const size_t suffix_len = d.size() - (closing + 1);
-                        std::string new_config;
-                        new_config.reserve(prefix_len + middle_len + suffix_len);
+                                  size_t current = opening + 1;
+                                  while (true)
+                                  {
+                                      size_t comma = d.find(',', current);
+                                      if (comma == std::string::npos || comma > closing)
+                                      {
+                                          comma = closing;
+                                      }
+                                      // Precompute the size for the new string to minimize allocations
+                                      const size_t prefix_len = opening;
+                                      const size_t middle_len = comma - current;
+                                      const size_t suffix_len = d.size() - (closing + 1);
+                                      std::string new_config;
+                                      new_config.reserve(prefix_len + middle_len + suffix_len);
 
-                        new_config.append(d, 0, prefix_len);
-                        new_config.append(d, current, middle_len);
-                        new_config.append(d, closing + 1, suffix_len);
-                        // Continue expanding other {}
-                        self(self, new_config);
+                                      new_config.append(d, 0, prefix_len);
+                                      new_config.append(d, current, middle_len);
+                                      new_config.append(d, closing + 1, suffix_len);
+                                      // Continue expanding other {}
+                                      self(self, new_config);
 
-                        current = comma + 1;
-                        if (comma >= closing)
-                        {
-                            break;
-                        }
-                    }
-                };
+                                      current = comma + 1;
+                                      if (comma >= closing)
+                                      {
+                                          break;
+                                      }
+                                  }
+                              };
 
-                for (auto& d : input.global_defines)
-                {
-                    parsed_defines.emplace_back();
-                    std::string copy = d;
-                    expand_defines(expand_defines, copy);
-                }
+                              for (auto& d : input.global_defines)
+                              {
+                                  parsed_defines.emplace_back();
+                                  std::string copy = d;
+                                  expand_defines(expand_defines, copy);
+                              }
 
-                for (auto& d : defines)
-                {
-                    parsed_defines.emplace_back();
-                    expand_defines(expand_defines, d);
-                }
+                              for (auto& d : defines)
+                              {
+                                  parsed_defines.emplace_back();
+                                  expand_defines(expand_defines, d);
+                              }
 
-                // Make compiler input for all combinations of defines
-                std::vector<CompilerInput> inputs;
-                auto generate_combinations =
-                    [&parsed_defines, &inputs, &compiler_input, &program](auto self,
-                                                                          std::vector<std::string>& per_compile_defines)
-                {
-                    if (per_compile_defines.size() == parsed_defines.size())
-                    {
-                        CompilerInput input_copy = compiler_input;
-                        input_copy.path_and_defines = Owning{.path = program.get<std::string>("--path"),
-                                                             .defines = per_compile_defines};
-                        inputs.push_back(std::move(input_copy));
-                        return;
-                    }
-                    for (const auto& define : parsed_defines[per_compile_defines.size()])
-                    {
-                        // Recursively generate combinations
-                        per_compile_defines.push_back(define);
-                        self(self, per_compile_defines);
-                        // Backtrack
-                        per_compile_defines.pop_back();
-                    }
-                };
+                              // Make compiler input for all combinations of defines
+                              std::vector<CompilerInput> inputs;
+                              auto generate_combinations = [&parsed_defines, &inputs, &compiler_input, &program](
+                                                               auto self, std::vector<std::string>& per_compile_defines)
+                              {
+                                  if (per_compile_defines.size() == parsed_defines.size())
+                                  {
+                                      CompilerInput input_copy = compiler_input;
+                                      input_copy.path = program.get<std::string>("--path");
+                                      input_copy.defines = per_compile_defines;
+                                      inputs.push_back(std::move(input_copy));
+                                      return;
+                                  }
+                                  for (const auto& define : parsed_defines[per_compile_defines.size()])
+                                  {
+                                      // Recursively generate combinations
+                                      per_compile_defines.push_back(define);
+                                      self(self, per_compile_defines);
+                                      // Backtrack
+                                      per_compile_defines.pop_back();
+                                  }
+                              };
 
-                std::vector<std::string> per_compile_defines;
-                generate_combinations(generate_combinations, per_compile_defines);
+                              std::vector<std::string> per_compile_defines;
+                              generate_combinations(generate_combinations, per_compile_defines);
 
-                compiler_inputs->push_back(std::move(inputs));
-            }
-            catch (const std::exception& err)
-            {
-                parse_errors.emplace_back(i + 1, std::string(err.what()));
-            }
-        });
+                              compiler_inputs->push_back(std::move(inputs));
+                          }
+                          catch (const std::exception& err)
+                          {
+                              parse_errors.emplace_back(i + 1, std::string(err.what()));
+                          }
+                      });
 
     for (const auto& error : parse_errors)
     {
         fprintf(stderr, "Failed to parse config line: %zu\n\t%s\n", error.first, error.second.c_str());
     }
-    return parse_errors.empty() ? 0 : -1;
+    return parse_errors.empty();
 }
 
-fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
-                                          const fs::path& input_path,
-                                          const std::string& output_dir,
-                                          const ShaderIR ir_format)
+namespace
+{
+fs::path get_resolved_output_name(const CompilerInput& input, const std::string& output_dir, const ShaderIR ir_format)
 {
     // SXC always writes a shader blob container, even for single-variant shaders.
-    fs::path filename = input_path.filename();
-    if (filename.has_extension())
-    {
-        filename.replace_extension();
-    }
+    fs::path filename = fs::path(input.path).filename();
+    filename.replace_extension();
 
-    filename += shader_type_to_str(info.st); // _XY_
-
-    const auto sm = magic_enum::enum_name(info.sm);
-    assert(!sm.empty());
-
-    filename += sm.substr(sm.find('_') + 1);
+    filename += "_";
+    filename += shader_target_name(input.shader_type, input.shader_model);
 
     // Library profiles contain multiple entry points so none is appended here.
-    if (info.st != LIBRARY_SHADER)
+    if (input.shader_type != ShaderType::LIBRARY_SHADER)
     {
         filename += "_";
-        filename += info.entry_point;
+        filename += input.entry_point;
     }
 
     switch (ir_format)
@@ -467,6 +398,7 @@ fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
 
     return fs::path(output_dir) / filename;
 }
+} // namespace
 
 ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vector<CompilerInput>>* inputs,
                                                const std::string& output_dir,
@@ -514,15 +446,7 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
             // Since all inputs are the same shader just with different defines, we can cull entire groups
             // This is done by returning nullptr, which is then ignored by the next filter
 
-            const auto& ci = input->at(0);
-
-            const OutputInfo info{
-                .sm = ci.shader_model,
-                .st = ci.shader_type,
-                .entry_point = ci.entry_point,
-            };
-            const fs::path input_path = ci.get_path();
-            const fs::path output_path = SXCJob::get_resolved_output_name(info, input_path, output_dir, ir_format);
+            const fs::path output_path = get_resolved_output_name(input->at(0), output_dir, ir_format);
 
             if (needs_to_recompile_shader(output_path, *input, force))
             {
@@ -571,14 +495,14 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vecto
                                   {
                                       printf("Permutation #%zu: Compiling shader: %s %s\n",
                                              i,
-                                             input.get_path().data(),
+                                             input.path.c_str(),
                                              tm.data());
                                   }
                                   else
                                   {
                                       printf("Permutation #%zu: Compiling shader: %s %s %s\n",
                                              i,
-                                             input.get_path().data(),
+                                             input.path.c_str(),
                                              tm.data(),
                                              out.error_message.data());
                                   }
