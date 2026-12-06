@@ -1,5 +1,6 @@
 #include "slang_shader_compiler.h"
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cstdio>
@@ -20,7 +21,7 @@ using namespace SXC;
 
 namespace
 {
-constexpr std::array<const char*, 17> SPIRV_OPTIONS{
+constexpr std::array<const char*, 16> SPIRV_OPTIONS{
     "-fvk-use-dx-layout",
     "-fvk-use-dx-position-w",
     "-fspv-reflect",
@@ -37,6 +38,9 @@ constexpr std::array<const char*, 17> SPIRV_OPTIONS{
     "0",
     "all",
     "-fvk-use-entrypoint-name",
+};
+
+constexpr std::array<const char*, 1> SPIRV_VERTEX_OPTIONS{
     "-fvk-invert-y",
 };
 
@@ -249,10 +253,14 @@ bool SlangShaderCompiler::compile(const CompilerInput& input, CompilerOutput* ou
 
     if (ir == ShaderIR::SPIRV)
     {
-        const auto option_count = input.shader_type == ShaderType::VERTEX_SHADER
-                                    ? static_cast<int>(SPIRV_OPTIONS.size())
-                                    : static_cast<int>(SPIRV_OPTIONS.size() - 1);
-        if (SLANG_FAILED(spProcessCommandLineArguments(request, SPIRV_OPTIONS.data(), option_count)))
+        std::array<const char*, SPIRV_OPTIONS.size() + SPIRV_VERTEX_OPTIONS.size()> options{};
+        auto option_end = std::ranges::copy(SPIRV_OPTIONS, options.begin()).out;
+        if (input.shader_type == ShaderType::VERTEX_SHADER)
+        {
+            option_end = std::ranges::copy(SPIRV_VERTEX_OPTIONS, option_end).out;
+        }
+        const auto option_count = static_cast<int>(option_end - options.begin());
+        if (SLANG_FAILED(spProcessCommandLineArguments(request, options.data(), option_count)))
         {
             set_diagnostics(request, output, "SlangShaderCompiler: Invalid SPIR-V compiler options");
             return false;
