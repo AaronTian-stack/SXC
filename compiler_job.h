@@ -5,8 +5,6 @@
 #include <string>
 #include <vector>
 
-#include <boost/container/small_vector.hpp>
-
 #include <oneapi/tbb/concurrent_vector.h>
 
 #include <shader_compiler.h>
@@ -41,7 +39,7 @@ struct OutputInfo
     std::string_view entry_point;
 };
 
-using CompilerInputVector = boost::container::small_vector<CompilerInput, 1>;
+using CompilerInputVector = std::vector<CompilerInput>;
 
 class SXCJob
 {

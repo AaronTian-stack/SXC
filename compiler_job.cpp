@@ -225,8 +225,7 @@ const char* SXCJob::shader_type_to_str(const ShaderType type)
     throw std::runtime_error("Unknown shader type");
 }
 
-int SXCJob::parse_config(const CLIInput& input,
-                         tbb::concurrent_vector<boost::container::small_vector<CompilerInput, 1>>* compiler_inputs)
+int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<CompilerInputVector>* compiler_inputs)
 {
     assert(compiler_inputs);
     std::ifstream config_file(input.config_path);
@@ -297,7 +296,7 @@ int SXCJob::parse_config(const CLIInput& input,
                 // Strings may get moved out so invalid after expand_defines routine
                 auto defines = program.get<std::vector<std::string>>("--define");
 
-                std::vector<boost::container::small_vector<std::string, 2>> parsed_defines;
+                std::vector<std::vector<std::string>> parsed_defines;
                 parsed_defines.reserve(defines.size() + input.global_defines.size());
                 auto expand_defines = [&parsed_defines](auto self, std::string& d)
                 {

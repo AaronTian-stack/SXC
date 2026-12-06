@@ -117,5 +117,4 @@ SXC.exe -c shaders.config -sm 6_0 -ir DXIL -out compiled_shaders -i include_dir 
 - [Slang](https://github.com/shader-slang/slang) - Apache 2.0 with LLVM Exception
 - [oneTBB](https://github.com/uxlfoundation/oneTBB) - Apache 2.0 License
 - [argparse](https://github.com/p-ranav/argparse) - MIT License
-- [Boost.Container](https://github.com/boostorg/container) - Boost Software License 1.0
 - [magic_enum](https://github.com/Neargye/magic_enum) - MIT License
