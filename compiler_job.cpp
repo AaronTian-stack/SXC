@@ -183,14 +183,14 @@ bool write_shader_blob(const fs::path& output_path,
 
 } // namespace
 
-int SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
+bool SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
 {
     assert(compiler_inputs);
     std::ifstream config_file(input.config_path);
     if (!config_file.is_open())
     {
         fprintf(stderr, "Failed to open config file: %s\n", input.config_path.c_str());
-        return -1;
+        return false;
     }
 
     std::vector<std::vector<std::string>> args;
@@ -361,7 +361,7 @@ int SXC::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<
     {
         fprintf(stderr, "Failed to parse config line: %zu\n\t%s\n", error.first, error.second.c_str());
     }
-    return parse_errors.empty() ? 0 : -1;
+    return parse_errors.empty();
 }
 
 namespace

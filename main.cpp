@@ -151,11 +151,10 @@ int main(int argc, char* argv[])
         const auto start = std::chrono::steady_clock::now();
 
         tbb::concurrent_vector<std::vector<CompilerInput>> inputs;
-        const auto num_lines = parse_config(input, &inputs);
-        if (num_lines < 0)
+        if (!parse_config(input, &inputs))
         {
             fprintf(stderr, "Failed to parse config file: %s\n", input.config_path.c_str());
-            return 1;
+            return EXIT_FAILURE;
         }
 
         std::array<char, 4096> name_buffer;

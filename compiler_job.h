@@ -26,7 +26,7 @@ struct CLIInput
     ShaderIR output_IR;
 };
 
-int parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs);
+bool parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs);
 
 struct ShaderResultCount
 {
