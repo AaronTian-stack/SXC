@@ -294,7 +294,7 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
                 .store_into(compiler_input.entry_point) // Store entry point directly
                 .nargs(1);
             program.add_argument("-d", "--define").default_value(std::vector<std::string>{}).append();
-            program.add_argument("-o", "--optimization").default_value("O3").choices("O0", "O1", "O2", "O3").nargs(1);
+            program.add_argument("-o", "--optimization").choices("O0", "O1", "O2", "O3").nargs(1);
             program.add_argument("-st", "--shader-type").required();
 
             try
@@ -302,6 +302,12 @@ int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vect
                 program.parse_args(arg);
 
                 compiler_input.shader_type = to_shader_type(program.get<std::string>("--shader-type").c_str());
+
+                if (const auto optimization = program.present<std::string>("--optimization"))
+                {
+                    compiler_input.optimization =
+                        magic_enum::enum_cast<CompilerInput::Optimization>(*optimization).value();
+                }
 
                 // Enforce entry-point for non-library shaders
                 const auto ep_present = program.present<std::string>("--entry-point");
