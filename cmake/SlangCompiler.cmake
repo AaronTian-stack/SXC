@@ -32,7 +32,14 @@ FetchContent_Declare(sxc_slang
 )
 FetchContent_MakeAvailable(sxc_slang)
 
-find_package(slang CONFIG REQUIRED PATHS "${sxc_slang_SOURCE_DIR}" NO_DEFAULT_PATH)
+find_file(SXC_SLANG_CONFIG slangConfig.cmake
+    PATHS "${sxc_slang_SOURCE_DIR}"
+    PATH_SUFFIXES cmake lib/cmake/slang lib64/cmake/slang
+    NO_DEFAULT_PATH
+    NO_CACHE
+)
+cmake_path(GET SXC_SLANG_CONFIG PARENT_PATH slang_DIR)
+find_package(slang CONFIG REQUIRED)
 
 if(WIN32)
     FetchContent_Declare(sxc_dxc
