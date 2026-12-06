@@ -53,7 +53,7 @@ std::string shader_target_name(const ShaderType type, const ShaderModel model)
     return target_name;
 }
 
-std::string compute_defines_hash(const CompilerInputVector& inputs)
+std::string compute_defines_hash(const std::vector<CompilerInput>& inputs)
 {
     constexpr std::hash<std::string> hasher;
     size_t combined_hash = 0;
@@ -93,7 +93,7 @@ bool write_meta_file(const fs::path& output_path,
     return out.good();
 }
 
-bool needs_to_recompile_shader(const fs::path& output_path, const CompilerInputVector& inputs, const bool force)
+bool needs_to_recompile_shader(const fs::path& output_path, const std::vector<CompilerInput>& inputs, const bool force)
 {
     if (force || !fs::exists(output_path))
     {
@@ -123,7 +123,7 @@ bool needs_to_recompile_shader(const fs::path& output_path, const CompilerInputV
 
 bool write_shader_blob(const fs::path& output_path,
                        const std::vector<CompilerOutput>& outputs,
-                       const CompilerInputVector& inputs)
+                       const std::vector<CompilerInput>& inputs)
 {
     std::ofstream out(output_path, std::ios::binary);
     if (!out.is_open())
@@ -225,8 +225,7 @@ const char* SXCJob::shader_type_to_str(const ShaderType type)
     throw std::runtime_error("Unknown shader type");
 }
 
-int SXCJob::parse_config(const CLIInput& input,
-                         tbb::concurrent_vector<boost::container::small_vector<CompilerInput, 1>>* compiler_inputs)
+int SXCJob::parse_config(const CLIInput& input, tbb::concurrent_vector<std::vector<CompilerInput>>* compiler_inputs)
 {
     assert(compiler_inputs);
     std::ifstream config_file(input.config_path);
@@ -297,7 +296,7 @@ int SXCJob::parse_config(const CLIInput& input,
                 // Strings may get moved out so invalid after expand_defines routine
                 auto defines = program.get<std::vector<std::string>>("--define");
 
-                std::vector<boost::container::small_vector<std::string, 2>> parsed_defines;
+                std::vector<std::vector<std::string>> parsed_defines;
                 parsed_defines.reserve(defines.size() + input.global_defines.size());
                 auto expand_defines = [&parsed_defines](auto self, std::string& d)
                 {
@@ -361,7 +360,7 @@ int SXCJob::parse_config(const CLIInput& input,
                 }
 
                 // Make compiler input for all combinations of defines
-                CompilerInputVector inputs;
+                std::vector<CompilerInput> inputs;
                 auto generate_combinations =
                     [&parsed_defines, &inputs, &compiler_input, &program](auto self,
                                                                           std::vector<std::string>& per_compile_defines)
@@ -446,7 +445,7 @@ fs::path SXCJob::get_resolved_output_name(const OutputInfo& info,
     return fs::path(output_dir) / filename;
 }
 
-ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<CompilerInputVector>* inputs,
+ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<std::vector<CompilerInput>>* inputs,
                                                const std::string& output_dir,
                                                bool force,
                                                ShaderIR ir_format,
@@ -454,35 +453,36 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<CompilerIn
 {
     // Go through inputs and just return the same one
     const auto collect_inputs =
-        tbb::make_filter<void, CompilerInputVector*>(tbb::filter_mode::serial_in_order,
-                                                     [&](tbb::flow_control& fc) -> CompilerInputVector*
-                                                     {
-                                                         static size_t index = 0;
-                                                         if (inputs->empty() || index >= inputs->size())
-                                                         {
-                                                             fc.stop();
-                                                             return nullptr;
-                                                         }
-                                                         const auto civ = &(*inputs)[index++];
-                                                         if (civ->empty())
-                                                         {
-                                                             fc.stop();
-                                                             return nullptr;
-                                                         }
-                                                         return civ;
-                                                     });
+        tbb::make_filter<void, std::vector<CompilerInput>*>(tbb::filter_mode::serial_in_order,
+                                                            [&](tbb::flow_control& fc) -> std::vector<CompilerInput>*
+                                                            {
+                                                                static size_t index = 0;
+                                                                if (inputs->empty() || index >= inputs->size())
+                                                                {
+                                                                    fc.stop();
+                                                                    return nullptr;
+                                                                }
+                                                                const auto civ = &(*inputs)[index++];
+                                                                if (civ->empty())
+                                                                {
+                                                                    fc.stop();
+                                                                    return nullptr;
+                                                                }
+                                                                return civ;
+                                                            });
 
     struct OutputPathAndCompilerInputVector
     {
         fs::path output_path;
-        CompilerInputVector* input_vector = nullptr;
+        std::vector<CompilerInput>* input_vector = nullptr;
     };
 
     std::atomic_uint64_t skipped_count{0};
     // Check if input needs to be compiled
-    const auto filter_shaders = tbb::make_filter<CompilerInputVector*, OutputPathAndCompilerInputVector>(
+    const auto filter_shaders = tbb::make_filter<std::vector<CompilerInput>*, OutputPathAndCompilerInputVector>(
         tbb::filter_mode::parallel,
-        [&output_dir, &skipped_count, force, ir_format](CompilerInputVector* input) -> OutputPathAndCompilerInputVector
+        [&output_dir, &skipped_count, force, ir_format](
+            std::vector<CompilerInput>* input) -> OutputPathAndCompilerInputVector
         {
             assert(input); // nullptr should have stopped pipeline from last filter
             assert(!input->empty());
@@ -517,7 +517,7 @@ ShaderResultCount SXC::execute_compilation_job(tbb::concurrent_vector<CompilerIn
     {
         fs::path path;
         std::vector<CompilerOutput> output;
-        CompilerInputVector* input_vector;
+        std::vector<CompilerInput>* input_vector;
     };
 
     tbb::enumerable_thread_specific<SlangShaderCompiler> slang_compilers;

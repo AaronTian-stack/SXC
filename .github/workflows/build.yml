@@ -48,8 +48,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
       - uses: jwlawson/actions-setup-cmake@v2
         with:
           cmake-version: '4.2'

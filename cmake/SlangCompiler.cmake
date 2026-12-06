@@ -1,147 +1,55 @@
 include_guard(GLOBAL)
 
-set(SXC_SLANG_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/slang")
-if(NOT EXISTS "${SXC_SLANG_SOURCE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR
-        "Slang submodule is missing. Run: git submodule update --init --recursive")
-endif()
+include(FetchContent)
 
-set(SXC_SLANG_OPTIONS
-    "-DSLANG_ENABLE_CUDA=OFF"
-    "-DSLANG_ENABLE_OPTIX=OFF"
-    "-DSLANG_ENABLE_NVAPI=OFF"
-    "-DSLANG_ENABLE_AFTERMATH=OFF"
-    "-DSLANG_ENABLE_GFX=OFF"
-    "-DSLANG_ENABLE_SLANG_RHI=OFF"
-    "-DSLANG_ENABLE_SLANGD=OFF"
-    "-DSLANG_ENABLE_SLANGC=OFF"
-    "-DSLANG_ENABLE_SLANGI=OFF"
-    "-DSLANG_ENABLE_SLANGRT=OFF"
-    "-DSLANG_ENABLE_SLANG_GLSLANG=ON"
-    "-DSLANG_ENABLE_TESTS=OFF"
-    "-DSLANG_ENABLE_EXAMPLES=OFF"
-    "-DSLANG_ENABLE_REPLAYER=OFF"
-    "-DSLANG_ENABLE_DXIL=ON"
-    "-DSLANG_EXCLUDE_DAWN=ON"
-    "-DSLANG_EXCLUDE_TINT=ON"
-    "-DSLANG_SLANG_LLVM_FLAVOR=DISABLE"
-    "-DSLANG_LIB_TYPE=SHARED"
-)
+set(SXC_SLANG_VERSION "2026.23.1")
+set(SXC_SLANG_RELEASE_URL "https://github.com/shader-slang/slang/releases/download/v${SXC_SLANG_VERSION}")
 
-if(CMAKE_GENERATOR MATCHES "^Visual Studio")
-    set(SXC_SLANG_BINARY_DIR "${CMAKE_BINARY_DIR}/_slang")
-    set(SXC_SLANG_CONFIGURE_COMMAND
-        "${CMAKE_COMMAND}"
-        -S "${SXC_SLANG_SOURCE_DIR}"
-        -B "${SXC_SLANG_BINARY_DIR}"
-        -G "${CMAKE_GENERATOR}"
-        "-DCMAKE_POLICY_DEFAULT_CMP0141=NEW"
-        "-DCMAKE_C_FLAGS=/MP"
-        "-DCMAKE_CXX_FLAGS=/MP"
-        ${SXC_SLANG_OPTIONS}
-    )
-    if(CMAKE_GENERATOR_PLATFORM)
-        list(APPEND SXC_SLANG_CONFIGURE_COMMAND -A "${CMAKE_GENERATOR_PLATFORM}")
-    endif()
-    if(CMAKE_GENERATOR_TOOLSET)
-        list(APPEND SXC_SLANG_CONFIGURE_COMMAND -T "${CMAKE_GENERATOR_TOOLSET}")
-    endif()
-
-    execute_process(
-        COMMAND ${SXC_SLANG_CONFIGURE_COMMAND}
-        RESULT_VARIABLE SXC_SLANG_CONFIGURE_RESULT
-        COMMAND_ECHO STDOUT
-    )
-    if(NOT SXC_SLANG_CONFIGURE_RESULT EQUAL 0)
-        message(FATAL_ERROR
-            "Failed to configure the nested Slang build (${SXC_SLANG_CONFIGURE_RESULT})")
-    endif()
-
-    add_library(sxc_slang SHARED IMPORTED GLOBAL)
-    set_target_properties(sxc_slang PROPERTIES
-        INTERFACE_COMPILE_DEFINITIONS SLANG_DYNAMIC
-        INTERFACE_INCLUDE_DIRECTORIES "${SXC_SLANG_SOURCE_DIR}/include"
-    )
-    foreach(SXC_SLANG_CONFIG Debug Release RelWithDebInfo MinSizeRel)
-        string(TOUPPER "${SXC_SLANG_CONFIG}" SXC_SLANG_CONFIG_UPPER)
-        set_property(TARGET sxc_slang PROPERTY
-            "IMPORTED_IMPLIB_${SXC_SLANG_CONFIG_UPPER}"
-            "${SXC_SLANG_BINARY_DIR}/${SXC_SLANG_CONFIG}/lib/slang-compiler.lib")
-        set_property(TARGET sxc_slang PROPERTY
-            "IMPORTED_LOCATION_${SXC_SLANG_CONFIG_UPPER}"
-            "${SXC_SLANG_BINARY_DIR}/${SXC_SLANG_CONFIG}/bin/slang-compiler.dll")
-    endforeach()
-
-    set(SXC_SLANG_BUILD_OUTPUTS
-        "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/bin/slang-compiler.dll"
-        "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/bin/slang-glslang.dll"
-        "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/bin/dxcompiler.dll"
-        "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/bin/dxil.dll"
-        "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/lib/slang-compiler.lib"
-    )
-    add_custom_command(
-        OUTPUT ${SXC_SLANG_BUILD_OUTPUTS}
-        COMMAND "${CMAKE_COMMAND}" --build "${SXC_SLANG_BINARY_DIR}"
-            --config $<CONFIG>
-            --target slang slang-glslang copy-dxcompiler copy-dxil
-            --parallel
-        COMMENT "Building the Slang compiler dependency"
-        VERBATIM
-    )
-    add_custom_target(sxc_slang_build DEPENDS ${SXC_SLANG_BUILD_OUTPUTS})
-    set_property(TARGET sxc_slang_build PROPERTY FOLDER "_Dependencies")
-    add_dependencies(sxc_slang sxc_slang_build)
-    set(SXC_SLANG_LINK_TARGET sxc_slang)
-    set(SXC_SLANG_GLSLANG_FILE
-        "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/bin/slang-glslang.dll")
-    set(SXC_SLANG_BINARIES_DIR "${SXC_SLANG_BINARY_DIR}/$<CONFIG>/bin")
+if(WIN32)
+    set(SXC_SLANG_ARCHIVE "slang-${SXC_SLANG_VERSION}-windows-x86_64.zip")
+    set(SXC_SLANG_SHA256 "88957ecbd51e0c45f6eab1c884138dc8a8f77a7f6b8963c9f01931a12e2eca43")
+elseif(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+    set(SXC_SLANG_ARCHIVE "slang-${SXC_SLANG_VERSION}-macos-aarch64.tar.gz")
+    set(SXC_SLANG_SHA256 "34b09a55e2c3b1417e11846a259638f178b725c74613b04e863c095016fb21c6")
+elseif(APPLE)
+    set(SXC_SLANG_ARCHIVE "slang-${SXC_SLANG_VERSION}-macos-x86_64.tar.gz")
+    set(SXC_SLANG_SHA256 "7133f615559b3ce894fbb38602c73754ab56dd219afad394d3196ff9f82115b5")
+elseif(UNIX AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+    set(SXC_SLANG_ARCHIVE "slang-${SXC_SLANG_VERSION}-linux-aarch64-glibc-2.28.tar.gz")
+    set(SXC_SLANG_SHA256 "49fe1da81ff0b18050644c0cf353150ed5cdd7403c047a22b59f3f54b950a547")
+elseif(UNIX)
+    set(SXC_SLANG_ARCHIVE "slang-${SXC_SLANG_VERSION}-linux-x86_64-glibc-2.28.tar.gz")
+    set(SXC_SLANG_SHA256 "1027518f8cb6930142f5dd6323bb22151c6cf0faa24dd0cd83c80f3ee8522f42")
 else()
-    set(SLANG_ENABLE_CUDA OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_OPTIX OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_NVAPI OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_AFTERMATH OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_GFX OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_SLANG_RHI OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_SLANGD OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_SLANGC OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_SLANGI OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_SLANGRT OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_SLANG_GLSLANG ON CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_REPLAYER OFF CACHE BOOL "" FORCE)
-    set(SLANG_ENABLE_DXIL ON CACHE BOOL "" FORCE)
-    set(SLANG_EXCLUDE_DAWN ON CACHE BOOL "" FORCE)
-    set(SLANG_EXCLUDE_TINT ON CACHE BOOL "" FORCE)
-    set(SLANG_SLANG_LLVM_FLAVOR DISABLE CACHE STRING "" FORCE)
-    set(SLANG_LIB_TYPE SHARED CACHE STRING "" FORCE)
-
-    add_subdirectory(
-        "${SXC_SLANG_SOURCE_DIR}"
-        "${CMAKE_BINARY_DIR}/external/slang"
-        EXCLUDE_FROM_ALL
-    )
-    set(SXC_SLANG_LINK_TARGET slang)
-    set(SXC_SLANG_GLSLANG_FILE "$<TARGET_FILE:slang-glslang>")
-    if(WIN32)
-        add_dependencies(slang copy-dxcompiler copy-dxil)
-        set(SXC_SLANG_BINARIES_DIR
-            "${CMAKE_BINARY_DIR}/external/slang/$<CONFIG>/bin")
-    endif()
+    message(FATAL_ERROR "No prebuilt Slang package is configured for this platform")
 endif()
 
-function(sxc_stage_dxc_runtime TARGET_NAME)
-    if(WIN32)
-        set(_sxc_dxc_runtime_files
-            "${SXC_SLANG_BINARIES_DIR}/dxcompiler.dll"
-            "${SXC_SLANG_BINARIES_DIR}/dxil.dll"
-        )
-        add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${_sxc_dxc_runtime_files}
-                $<TARGET_FILE_DIR:${TARGET_NAME}>
-            COMMAND_EXPAND_LISTS
-            COMMENT "Copying Slang's pinned DXC runtime for ${TARGET_NAME}"
-        )
-    endif()
-endfunction()
+FetchContent_Declare(sxc_slang
+    URL "${SXC_SLANG_RELEASE_URL}/${SXC_SLANG_ARCHIVE}"
+    URL_HASH "SHA256=${SXC_SLANG_SHA256}"
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR sxc-prebuilt-package
+)
+FetchContent_MakeAvailable(sxc_slang)
+
+find_package(slang CONFIG REQUIRED PATHS "${sxc_slang_SOURCE_DIR}" NO_DEFAULT_PATH)
+
+if(WIN32)
+    FetchContent_Declare(sxc_dxc
+        URL "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.10.2611/dxc_2026_11_26.zip"
+        URL_HASH "SHA256=c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113"
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR sxc-prebuilt-package
+    )
+    FetchContent_MakeAvailable(sxc_dxc)
+
+    set(SXC_SLANG_RUNTIME_FILES
+        "${sxc_slang_SOURCE_DIR}/bin/slang-glslang.dll"
+        "${sxc_dxc_SOURCE_DIR}/bin/x64/dxcompiler.dll"
+        "${sxc_dxc_SOURCE_DIR}/bin/x64/dxil.dll"
+    )
+elseif(APPLE)
+    set(SXC_SLANG_RUNTIME_FILES "${sxc_slang_SOURCE_DIR}/lib/libslang-glslang-${SXC_SLANG_VERSION}.dylib")
+else()
+    set(SXC_SLANG_RUNTIME_FILES "${sxc_slang_SOURCE_DIR}/lib/libslang-glslang-${SXC_SLANG_VERSION}.so")
+endif()
