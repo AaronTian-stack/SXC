@@ -1,10 +1,11 @@
 #include "compiler_job.h"
 
-#include <tbb/concurrent_hash_map.h>
 #include <tbb/concurrent_vector.h>
 #include <tbb/enumerable_thread_specific.h>
-#include <tbb/parallel_for_each.h>
+#include <tbb/parallel_for.h>
 #include <tbb/parallel_pipeline.h>
+#include <atomic>
+#include <cassert>
 #include <filesystem>
 #include <fstream>
 #include <functional>
