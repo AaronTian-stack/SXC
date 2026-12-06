@@ -1,17 +1,13 @@
-# SXC - Standalone Shader Compiler
+# SXC - Shader compiler frontend
 
 SXC (Shader eXecution Compiler) is a standalone command line tool for batch compilation of Slang HLSL shaders, acting as a frontend for [Slang](https://github.com/shader-slang/slang) to produce DXBC, DXIL, and SPIR-V.
 
-SXC is heavily inspired by [ShaderMake](https://github.com/NVIDIA-RTX/ShaderMake) (MIT License), but with a key difference being that it does not create a individual subprocess for every shader compilation, which should result in lower overhead. 
-
 ## Features
 
-- **Batch Compilation**: Compile multiple shaders from configuration file
+- **Batch Compilation**: Compile multiple shaders from a configuration file
 - **Parallel Processing**: Uses Intel TBB for efficient multi-threaded compilation
 - **Shader Permutations**: Support for generating multiple variants with different defines
-- **Multiple Shader Models**: Support for SM 5.0 and SM 6.0 through 6.6
-- **Library Profile Support**: Compile DXIL libraries (`lib` / `library`)
-- **Debug Support**: Optional debug information generation
+- **Library Profile Support**: Compile DXIL libraries (`lib`)
 - **Incremental Rebuilds**: Skips up-to-date shaders by checking file timestamps and include dependencies
 
 ## Basic Usage
@@ -65,15 +61,11 @@ SXC supports generating multiple shader variants using define permutations:
 -p shader.slang -e main -st vs -d FEATURE_A={0,1} -d FEATURE_B={0,1}
 ```
 
-This will generate 4 shader variants:
-- `FEATURE_A=0, FEATURE_B=0`
-- `FEATURE_A=0, FEATURE_B=1`
-- `FEATURE_A=1, FEATURE_B=0`
-- `FEATURE_A=1, FEATURE_B=1`
+This generates 4 variants (every combination of `FEATURE_A` and `FEATURE_B`).
 
 All shader permutations are compiled and written to a single binary file. Each output also gets a `.meta` file recording its permutation defines and source dependencies for incremental rebuild decisions.
 
-To select a permutation at runtime, call `SXC::ShaderBlob::find_shader()` with its requested defines. The self-contained reader is available at `include/shader_blob.h` and does not depend on QhenkiX.
+To select a permutation at runtime, call `SXC::ShaderBlob::find_shader()` with its requested defines. The self-contained reader is available at `include/shader_blob.h`.
 
 User attributes declared on entry points are stored with each permutation. Pass a `SXC::ShaderAttributes` to `find_shader()`, then look one up by entry point and attribute name and read its `int`, `float` and `string` arguments in order:
 
@@ -119,7 +111,7 @@ cmake --preset windows-release
 cmake --build build --config Release --target SXC --parallel
 ```
 
-On Linux, use the `linux-release` preset. SXC requires CMake 3.21 or newer and a C++20 compiler
+On Linux, use the `linux-release` preset. SXC requires CMake 3.21 or newer and a C++20 compiler.
 
 ## Example
 
