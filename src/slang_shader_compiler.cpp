@@ -86,7 +86,6 @@ SlangOptimizationLevel optimization_level(const CompilerInput::Optimization opti
     return SLANG_OPTIMIZATION_LEVEL_DEFAULT;
 }
 
-// Writes entry-point user attributes in the layout ShaderAttributes reads
 std::vector<std::byte> collect_attribute_metadata(SlangCompileRequest* const request)
 {
     std::vector<std::byte> metadata;
@@ -126,7 +125,6 @@ std::vector<std::byte> collect_attribute_metadata(SlangCompileRequest* const req
             const char* const name = attribute->getName();
             append_bytes(name, std::strlen(name) + 1);
 
-            // Patched once the arguments are written
             const size_t args_size_offset = metadata.size();
             append_value(uint32_t{0});
 

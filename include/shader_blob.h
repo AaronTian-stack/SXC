@@ -17,7 +17,6 @@ namespace SXC
 // Attributes: one group per entry point that has user attributes:
 //   [entry_name\0][attribute_count u32]
 //     [attribute_name\0][args_size u32][args...]...
-//   Each arg: [ShaderAttributeArgType u8] then an int32, a float, or [length u32][chars]
 // [Shader0Bytecode][Shader1Bytecode]...[ShaderNBytecode]
 
 using ShaderView = std::span<std::byte>;
@@ -88,14 +87,9 @@ inline bool read_cstr(std::span<const std::byte>* remaining, std::string_view* t
 }
 } // namespace detail
 
-// Arguments of one entry-point attribute, read in declaration order
 class ShaderAttributeArgs
 {
 public:
-    /**
-     * Reads the next argument.
-     * @return Whether an argument was read. Returns false once all arguments have been read.
-     */
     bool read(ShaderAttributeArg* const arg)
     {
         ShaderAttributeArgType type;
@@ -129,17 +123,9 @@ private:
     std::span<const std::byte> m_bytes;
 };
 
-// User attributes reflected from the entry points of one shader
 class ShaderAttributes
 {
 public:
-    /**
-     * Finds a user attribute on an entry point.
-     * @param entry Entry point name.
-     * @param name Attribute name as declared in the shader.
-     * @param args Receives a reader over the attribute's arguments.
-     * @return Whether the attribute was found.
-     */
     bool find(const std::string_view entry, const std::string_view name, ShaderAttributeArgs* const args) const
     {
         if (!args)
@@ -191,7 +177,7 @@ public:
      * @param out_shader Receives a non-owning view of the selected shader bytecode.
      * @param defines Array of null terminated define strings to match.
      * @param define_count Number of strings in the defines array.
-     * @param out_attributes Optional view over the selected shader's entry-point user attributes.
+     * @param out_attributes Optional view over reflected entry-point user attributes.
      * @return Whether matching shader bytecode was found successfully.
      */
     static bool find_shader(const ShaderView& blob,
