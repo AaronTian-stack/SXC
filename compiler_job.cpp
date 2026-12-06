@@ -9,6 +9,7 @@
 #include <fstream>
 #include <functional>
 #include <mutex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -93,8 +94,14 @@ fs::path meta_file_path(const fs::path& output_path)
 
 bool write_meta_file(const fs::path& output_path,
                      const std::string& input_hash,
-                     const std::vector<std::string>& dependencies)
+                     const std::vector<CompilerOutput>& outputs)
 {
+    std::set<std::string_view> dependencies;
+    for (const auto& output : outputs)
+    {
+        dependencies.insert(output.dependencies.begin(), output.dependencies.end());
+    }
+
     std::ofstream out(meta_file_path(output_path));
     out << input_hash << '\n';
     for (const auto& dependency : dependencies)
@@ -194,7 +201,7 @@ bool write_shader_blob(const fs::path& output_path,
         return false;
     }
 
-    return write_meta_file(output_path, compute_input_hash(inputs), outputs[0].dependencies);
+    return write_meta_file(output_path, compute_input_hash(inputs), outputs);
 }
 
 } // namespace
